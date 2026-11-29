@@ -2433,6 +2433,7 @@ static uint32_t s_ae350_save_running;    /* CRC-32 of what has been written */
 static bool s_ae350_save_active, s_ae350_save_failed, s_ae350_save_open;
 static FIL s_ae350_save_file;
 static bool s_ae350_save_bin;            /* the payload is bytes, not hex */
+static bool s_ae350_save_verified;       /* the last finish put a verified file in place */
 static bool s_ae350_save_first_logged;   /* the first byte has been noted */
 static uint32_t s_ae350_save_left;       /* payload bytes still due */
 static unsigned s_ae350_save_chunk_len;
@@ -2709,6 +2710,7 @@ static void ae350_save_arm(const char *counts, bool binary, const char *dest,
  * 2026-10-16 -- and the answer to that is to press the key again. */
 static void ae350_save_finish(void)
 {
+    s_ae350_save_verified = false;
     const bool whole = !s_ae350_save_failed && s_ae350_save_open &&
                        s_ae350_save_got == s_ae350_save_expect &&
                        s_ae350_save_running == s_ae350_save_crc;
@@ -2783,6 +2785,7 @@ static void ae350_save_finish(void)
             return;
         }
     }
+    s_ae350_save_verified = true;
     tdsh_printf("ae350run: saved the %s, %lu bytes to %s, read back and verified %08lx\r\n",
                 s_ae350_dest_kind, (unsigned long)s_ae350_save_got, s_ae350_dest,
                 (unsigned long)s_ae350_save_running);
@@ -2985,6 +2988,8 @@ static void ae350_send_named(ae350_run_t *run, const ae350_link_t *link,
  *   TinyVCMI FILE READ <address> <room> <offset> <length> <path>
  *   TinyVCMI FILE STAT <address> <room> <path>
  *   TinyVCMI FILE LIST <address> <room> <index> <path>
+ *   TinyVCMI FILE WRITE <address> <room> <offset> <length> <crc> <total> <total crc> <path>
+ *   TinyVCMI FILE UNLINK <address> <room> <path>
  *
  * all numbers hex.  The answer is a 16-byte header, then its data:
  *
@@ -3001,7 +3006,23 @@ static void ae350_send_named(ae350_run_t *run, const ae350_link_t *link,
  *
  * Paths are relative to /root/media/vcmi on the card and may not name a
  * parent directory, so a program sees its own data and nothing else.  The
- * card is FAT, so names are matched without regard to case. */
+ * card is FAT, so names are matched without regard to case.
+ *
+ * WRITE and UNLINK keep a program's saves (TinyExult's Exult, core-log entry
+ * 86) and reach only a path whose second component is "saves", such as
+ * exult/saves/blackgate/exult00bg.sav.  WRITE sends a file a chunk at a time:
+ * the line names the chunk's offset, its length, at most AE350_WRITE_CHUNK,
+ * and its CRC-32, and the whole file's length and CRC-32, and the chunk's
+ * bytes follow it at once.  All of a chunk is taken off the link before the
+ * card is touched, because a card write holds the BL616 long enough to lose
+ * bytes arriving meanwhile, and the program sends the next chunk only after
+ * this one's answer.  A chunk with a byte missing or wrong is answered IO and
+ * written nowhere, so the program sends it again; chunks go to the file's
+ * ".part" in order from offset 0, which starts it afresh; and the last one
+ * runs the battery saves' finish, which checks the whole file's length and
+ * CRC-32, reads it back from the card and only then puts it in place of the
+ * old one (ae350_save_finish).  The answer is the header alone: status, size
+ * the bytes written so far, count 0.  UNLINK deletes the file. */
 #define AE350_FILE_ROOT      "/sd/root/media/vcmi/"
 #define AE350_FILE_TVF1      0x31465654u   /* "TVF1" */
 #define AE350_FILE_REPLY     16u
@@ -3012,6 +3033,7 @@ static void ae350_send_named(ae350_run_t *run, const ae350_link_t *link,
 #define AE350_FILE_IO        -5           /* the card failed a read */
 #define AE350_FILE_INVAL     -22          /* a malformed request or path */
 #define AE350_FILE_LIST_MAX  4096u        /* the most a LIST sends at once */
+#define AE350_WRITE_CHUNK    4096u        /* the most one WRITE carries */
 
 static FIL s_ae350_range_file;
 
@@ -3080,12 +3102,98 @@ static bool ae350_file_path(const char *path, char *real, size_t size)
     return true;
 }
 
+/* Whether a program may write or delete `path`: "<name>/saves/<rest>",
+ * with something after the folder. */
+static bool ae350_save_path_ok(const char *path)
+{
+    const char *slash = strchr(path, '/');
+    return slash != NULL && slash != path && strncmp(slash + 1, "saves/", 6) == 0 &&
+           slash[7] != '\0';
+}
+
+/* One WRITE chunk: its bytes taken off the link first, whatever else is
+ * wrong, so the link stays in step with the program; then checked, and only
+ * then given to the card. */
+static int ae350_file_write(const char *path, uint32_t offset, uint32_t length,
+                            uint32_t crc, uint32_t total, uint32_t total_crc,
+                            uint32_t *written)
+{
+    static uint8_t chunk[AE350_WRITE_CHUNK];
+    char real[TDSH_MAX_REAL_PATH];
+    uint32_t got = 0;
+
+    while (got < length) {
+        const int byte = ae350_read_byte(NULL, 200);
+        if (byte < 0) {
+            break;
+        }
+        if (got < sizeof chunk) {
+            chunk[got] = (uint8_t)byte;
+        }
+        got++;
+    }
+    *written = s_ae350_save_active ? s_ae350_save_got : 0;
+    if (got != length) {
+        tdsh_printf("ae350run: a write chunk came short, %lu of %lu bytes\r\n",
+                    (unsigned long)got, (unsigned long)length);
+        return AE350_FILE_IO;
+    }
+    if (length == 0 || length > sizeof chunk || !ae350_save_path_ok(path) ||
+        !ae350_file_path(path, real, sizeof real) ||
+        offset + length > total || total > AE350_SAVE_MAX) {
+        return AE350_FILE_INVAL;
+    }
+    if (ae350_crc32(0, chunk, length) != crc) {
+        tdsh_printf("ae350run: a write chunk arrived damaged at %lu of %s\r\n",
+                    (unsigned long)offset, path);
+        return AE350_FILE_IO;
+    }
+    if (offset == 0) {
+        char counts[32];
+        if (s_ae350_save_active && s_ae350_save_open) {
+            (void)f_close(&s_ae350_save_file);    /* a write abandoned midway */
+            s_ae350_save_open = false;
+        }
+        snprintf(counts, sizeof counts, "%lu %lx", (unsigned long)total,
+                 (unsigned long)total_crc);
+        ae350_save_arm(counts, true, real, "save");
+    } else if (!s_ae350_save_active || strcmp(s_ae350_dest, real) != 0 ||
+               s_ae350_save_got + s_ae350_save_chunk_len != offset) {
+        return AE350_FILE_INVAL;                   /* out of order: start again */
+    }
+    if (s_ae350_save_failed) {
+        s_ae350_save_active = false;
+        return AE350_FILE_IO;
+    }
+    for (uint32_t i = 0; i < length; i++) {
+        ae350_save_raw(chunk[i]);
+    }
+    ae350_save_flush();
+    *written = s_ae350_save_got;
+    if (s_ae350_save_failed) {
+        s_ae350_save_active = false;
+        if (s_ae350_save_open) {
+            (void)f_close(&s_ae350_save_file);
+            s_ae350_save_open = false;
+        }
+        return AE350_FILE_IO;
+    }
+    if (s_ae350_save_left == 0) {
+        ae350_save_finish();
+        s_ae350_save_active = false;
+        s_ae350_save_bin = false;
+        return s_ae350_save_verified ? AE350_FILE_OK : AE350_FILE_IO;
+    }
+    return AE350_FILE_OK;
+}
+
 static void ae350_file_service(ae350_run_t *run, const ae350_link_t *link,
                                const char *args)
 {
     static ae350_reply_t reply;
     char real[TDSH_MAX_REAL_PATH];
     unsigned long address = 0, room = 0, a = 0, b = 0;
+    unsigned long w_crc = 0, w_total = 0, w_total_crc = 0;
     int used = 0, status = AE350_FILE_OK;
     uint32_t size = 0, count = 0;
     uint8_t *body = NULL;
@@ -3194,6 +3302,31 @@ static void ae350_file_service(ae350_run_t *run, const ae350_link_t *link,
             count = sizeof input;
             reply.body = input;
         }
+    } else if (strncmp(op, "WRITE ", 6) == 0 &&
+               sscanf(op + 6, "%lx %lx %lx %lx %lx %lx %lx %n", &address, &room, &a, &b,
+                      &w_crc, &w_total, &w_total_crc, &used) == 7) {
+        uint32_t written = 0;
+        status = room < AE350_FILE_REPLY ? AE350_FILE_INVAL
+                 : ae350_file_write(op + 6 + used, (uint32_t)a, (uint32_t)b,
+                                    (uint32_t)w_crc, (uint32_t)w_total,
+                                    (uint32_t)w_total_crc, &written);
+        size = written;
+        count = 0;
+    } else if (strncmp(op, "UNLINK ", 7) == 0 &&
+               sscanf(op + 7, "%lx %lx %n", &address, &room, &used) == 2) {
+        if (room < AE350_FILE_REPLY || !ae350_save_path_ok(op + 7 + used) ||
+            !ae350_file_path(op + 7 + used, real, sizeof real)) {
+            status = AE350_FILE_INVAL;
+        } else {
+            const FRESULT fr = f_unlink(real);
+            status = fr == FR_OK ? AE350_FILE_OK
+                     : (fr == FR_NO_FILE || fr == FR_NO_PATH) ? AE350_FILE_NONE
+                     : AE350_FILE_IO;
+            if (fr == FR_OK) {
+                tdsh_printf("ae350run: deleted %s\r\n", real);
+            }
+        }
+        count = 0;
     } else {
         tdsh_printf("ae350run: a file request it cannot read\r\n");
         return;

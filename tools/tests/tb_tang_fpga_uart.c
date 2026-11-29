@@ -325,7 +325,8 @@ void tang_osd_note_locked(bool on)
 
 /* ---- FatFS: a tree the save path can write into ---- */
 
-struct fake_file { const char *path; unsigned char data[8192]; size_t len; size_t at; int open; int append; };
+struct fake_file { const char *path; unsigned char data[8192]; size_t len; size_t at; int open; int append;
+                   char own[160]; };   /* own: the name of a file f_open made, kept */
 static struct fake_file files[8];
 static int file_count;
 
@@ -343,7 +344,8 @@ FRESULT f_open(FIL *fp, const char *path, uint8_t mode)
         if (!(mode & (FA_CREATE_ALWAYS | FA_OPEN_ALWAYS | FA_CREATE_NEW))) return FR_NO_FILE;
         if (file_count >= 8) return FR_DENIED;
         f = &files[file_count];
-        f->path = path;
+        snprintf(f->own, sizeof f->own, "%s", path);   /* the caller's may be its stack */
+        f->path = f->own;
         f->len = 0;
         f->open = 1;
         file_count++;
@@ -1312,6 +1314,91 @@ int main(void)
         CHECK_EQ(svc_sent[46], 3);                               /* held */
         svc_ask("INPUT 40001000 10");            /* no room for the body */
         CHECK_EQ(svc_le32(28), (uint32_t)-22);
+
+        /* WRITE: a chunk's bytes follow its line in the RX ring; they are all
+         * taken off the link before anything is checked, a damaged or
+         * misplaced chunk is written nowhere, and the last chunk of a file
+         * runs the battery saves' verified finish (core-log entry 86). */
+        {
+            static const char save[] = "hello, britannia";     /* 16 bytes */
+            const uint32_t whole = ae350_crc32(0, (const uint8_t *)save, 16);
+            const uint32_t c0 = ae350_crc32(0, (const uint8_t *)save, 10);
+            const uint32_t c1 = ae350_crc32(0, (const uint8_t *)save + 10, 6);
+            char req[200];
+            struct fake_file *part;
+
+            /* one chunk: the whole file */
+            feed((const uint8_t *)save, 16);
+            snprintf(req, sizeof req, "WRITE 40001000 10 0 10 %lx 10 %lx exult/saves/bg/exult00bg.sav",
+                     (unsigned long)whole, (unsigned long)whole);
+            svc_ask(req);
+            CHECK_EQ(svc_le32(8), 16u);                  /* the header alone */
+            CHECK_EQ(svc_le32(28), 0u);
+            CHECK_EQ(svc_le32(32), 16u);                 /* all of it written */
+            CHECK_EQ(s_rx_head, s_rx_tail);              /* every byte taken */
+            part = find_file("/sd/root/media/vcmi/exult/saves/bg/exult00bg.sav.part");
+            CHECK(part != NULL && part->len == 16 && memcmp(part->data, save, 16) == 0);
+            CHECK(strstr(out_text, "saved the save") != NULL);
+
+            /* two chunks, the second finishing it */
+            feed((const uint8_t *)save, 10);
+            snprintf(req, sizeof req, "WRITE 40001000 10 0 a %lx 10 %lx exult/saves/bg/exult01bg.sav",
+                     (unsigned long)c0, (unsigned long)whole);
+            svc_ask(req);
+            CHECK_EQ(svc_le32(28), 0u);
+            CHECK_EQ(svc_le32(32), 10u);
+            CHECK(strstr(out_text, "saved the save") == NULL);   /* not yet */
+            feed((const uint8_t *)save + 10, 6);
+            snprintf(req, sizeof req, "WRITE 40001000 10 a 6 %lx 10 %lx exult/saves/bg/exult01bg.sav",
+                     (unsigned long)c1, (unsigned long)whole);
+            svc_ask(req);
+            CHECK_EQ(svc_le32(28), 0u);
+            CHECK_EQ(svc_le32(32), 16u);
+            CHECK(strstr(out_text, "saved the save") != NULL);
+
+            /* a damaged chunk: answered IO, nothing written, the link in step */
+            feed((const uint8_t *)"HELLO, britannia", 16);
+            snprintf(req, sizeof req, "WRITE 40001000 10 0 10 %lx 10 %lx exult/saves/bg/exult02bg.sav",
+                     (unsigned long)whole, (unsigned long)whole);
+            svc_ask(req);
+            CHECK_EQ(svc_le32(28), (uint32_t)-5);
+            CHECK_EQ(s_rx_head, s_rx_tail);
+            CHECK(find_file("/sd/root/media/vcmi/exult/saves/bg/exult02bg.sav.part") == NULL);
+
+            /* a path outside a saves folder: refused, its bytes still taken */
+            feed((const uint8_t *)save, 16);
+            snprintf(req, sizeof req, "WRITE 40001000 10 0 10 %lx 10 %lx data/x.lod",
+                     (unsigned long)whole, (unsigned long)whole);
+            svc_ask(req);
+            CHECK_EQ(svc_le32(28), (uint32_t)-22);
+            CHECK_EQ(s_rx_head, s_rx_tail);
+            CHECK_EQ(files[0].len, 10u);                 /* data/x.lod untouched */
+            svc_ask("WRITE 40001000 10 0 0 0 0 0 saves/x");   /* "saves" first: refused */
+            CHECK_EQ(svc_le32(28), (uint32_t)-22);
+
+            /* a chunk that comes short: IO, after the wait */
+            feed((const uint8_t *)save, 7);
+            snprintf(req, sizeof req, "WRITE 40001000 10 0 10 %lx 10 %lx exult/saves/bg/exult03bg.sav",
+                     (unsigned long)whole, (unsigned long)whole);
+            svc_ask(req);
+            CHECK_EQ(svc_le32(28), (uint32_t)-5);
+            CHECK(strstr(out_text, "came short") != NULL);
+
+            /* a chunk out of order: the program must start the file again */
+            feed((const uint8_t *)save + 10, 6);
+            snprintf(req, sizeof req, "WRITE 40001000 10 a 6 %lx 10 %lx exult/saves/bg/exult04bg.sav",
+                     (unsigned long)c1, (unsigned long)whole);
+            svc_ask(req);
+            CHECK_EQ(svc_le32(28), (uint32_t)-22);
+
+            /* UNLINK: in a saves folder only */
+            svc_ask("UNLINK 40001000 10 exult/saves/bg/exult00bg.sav");
+            CHECK_EQ(svc_le32(8), 16u);
+            CHECK_EQ(svc_le32(28), 0u);
+            svc_ask("UNLINK 40001000 10 data/x.lod");
+            CHECK_EQ(svc_le32(28), (uint32_t)-22);
+            CHECK_EQ(files[0].len, 10u);
+        }
 
         /* INPUT lines are not echoed; other lines are. */
         out_len = 0;

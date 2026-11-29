@@ -2887,3 +2887,34 @@ Watch for 'disconnected ref 1 held by -' in `ble` after forgets and failed conne
 - User Test: PASS
 
 ---
+
+## 86 COMMIT Unreleased 2026-11-29T16:05:04-07:00
+
+#### Coming From:
+
+Unreleased daf62b5
+
+#### Purpose:
+
+Let a program under ae350run keep its saves on the card, by adding WRITE and UNLINK to the card file service, for TinyExult's Exult.
+
+#### Outcome:
+
+A program can now write and delete files in a saves folder on the card, and TinyExult's Exult keeps its saves across a power cycle through it, which the operator confirmed by saving, power-cycling and loading. In `ports/bl616/tang_fpga_uart.c`, `ae350_file_service()` answers two new requests: `TinyVCMI FILE WRITE <address> <room> <offset> <length> <crc> <total> <total crc> <path>`, followed at once by the chunk's bytes, at most 4 KiB, and `TinyVCMI FILE UNLINK <address> <room> <path>`, both reaching only a path of the form `<name>/saves/<rest>` under `/sd/root/media/vcmi/`. The new `ae350_file_write()` takes all of a chunk off the RX ring into a 4 KiB static buffer before checking anything, so the link stays in step whatever is wrong and no card write can overlap the bytes arriving, refuses a damaged, short, misplaced or out-of-order chunk, and writes the rest through the battery saves' `ae350_save_arm()` and `ae350_save_raw()` into the file's `.part`; the last chunk runs `ae350_save_finish()`, which now sets `s_ae350_save_verified` only once the file is checked, read back and put in place, and the answer reports it. The program sends the next chunk only after each answer, so the card is touched only between chunks. `tools/tests/tb_tang_fpga_uart.c` gained seven cases, one- and two-chunk writes, a damaged chunk, a path outside `saves/`, a short chunk, an out-of-order chunk and `UNLINK` in and out of `saves/`, and its fake `f_open` now keeps the names it creates, the save path passing a stack buffer; with the chunk's CRC check disabled the bench failed at the damaged chunk, and restored it passed. `tools/build_both.sh` passes, default 1,067,200 bytes and LE-only 816,224 with static RAM up by the buffer, `tools/tests/run_all.sh --quick` is 48 of 48 with nine skipped, and the image (SHA-256 `6a80001773831ea165ed6d3b5abd4c523ce5de688d265a78b17af911e75ef157`) was installed with `tools/tinytang_flash.py --yes` and started with the relay sequence as `daf62b5-dirty.affbf59`, the uncommitted `third_party/tinydesk` edits included as before. On the board TinyExult's `save_test` wrote 102,400 and 10 bytes in 1,667 ms, each 'read back and verified', read both back equal and deleted both, and Exult saved a 189,517-byte game that was read back in after a power cycle and loaded. PROT-012 records the whole card file service, which TinyVCMI's sessions had added without a record here. `.ai/core.md` was not changed. The core-syntax audit re-read `.ai/core.md` and `.ai/core-syntax.md`, inspected the complete `.ai/` diff, confirmed `.ai/core.md` unchanged and that no settled log entry was altered, checked that the six YAML blocks parse with 182 unique record IDs, the fast index's missing TOOL-023 to TOOL-026 predating this cycle, and validated this entry as number 86 of 100 with six canonical sections in order, a one-sentence Purpose, prose in Outcome and Next Steps, only eligible paths in Files Modified and allowed Status values.
+
+#### Next Steps:
+
+TinyExult's next cycle rebuilds Exult's gamedat from its newest save at start, which needs nothing more here. The fast index still lacks TOOL-023 to TOOL-026, and entry 85's watch for leftover LE objects after forgets and entry 84's open items stand.
+
+#### Files Modified:
+
+- ports/bl616/tang_fpga_uart.c
+- tools/tests/tb_tang_fpga_uart.c
+
+#### Status:
+
+- Build: PASS
+- Deployment: PASS
+- User Test: PASS
+
+---
