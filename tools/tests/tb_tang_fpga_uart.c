@@ -300,6 +300,14 @@ bool tang_clock_now(int64_t *utc) { *utc = s_now_utc; return true; }
 long tang_clock_zone(void) { return 0; }
 int tang_osd_set(bool on) { (void)on; return 0; }
 int tang_osd_desk_set(bool on) { (void)on; return 0; }
+/* The desk's input record as the INPUT request takes it: set by a test,
+ * movement cleared on each take, as tang_osd_desk.c does. */
+static tang_osd_input_t stub_input;
+void tang_osd_input_take(tang_osd_input_t *out)
+{
+    *out = stub_input;
+    stub_input.dx = stub_input.dy = stub_input.wheel = 0;
+}
 void tang_osd_desk_core_reloaded(void) { }
 bool tang_osd_shown(void) { return true; }
 static int osd_notes;
@@ -1279,6 +1287,40 @@ int main(void)
         svc_ask("STAT 40001000 10 ../x");        /* refused, header only */
         CHECK_EQ(svc_le32(8), 16u);
         CHECK_EQ(svc_le32(28), (uint32_t)-22);
+
+        /* INPUT: the keyboard and mouse since the last ask, 16 bytes, the
+         * movement clamped to 16 bits and cleared by the take. */
+        stub_input = (tang_osd_input_t){ .dx = -5, .dy = 70000, .wheel = 1,
+                                         .buttons = 3, .mods = 0x02,
+                                         .keys = { 0x04, 0x29, 0, 0, 0, 0 },
+                                         .polls = 77 };
+        svc_ask("INPUT 40001000 20");
+        CHECK_EQ(svc_le32(8), 32u);
+        CHECK_EQ(svc_le32(28), 0u);
+        CHECK_EQ(svc_le32(32), 77u);              /* polls, in size */
+        CHECK_EQ(svc_le32(36), 16u);
+        CHECK_EQ(svc_sent[40] | svc_sent[41] << 8, 0xfffbu);   /* -5 */
+        CHECK_EQ(svc_sent[42] | svc_sent[43] << 8, 0x7fffu);   /* clamped */
+        CHECK_EQ(svc_sent[44] | svc_sent[45] << 8, 1u);
+        CHECK_EQ(svc_sent[46], 3);
+        CHECK_EQ(svc_sent[47], 0x02);
+        CHECK_EQ(svc_sent[48], 0x04);
+        CHECK_EQ(svc_sent[49], 0x29);
+        CHECK(strstr(out_text, "ae350run:") == NULL);
+        svc_ask("INPUT 40001000 20");
+        CHECK_EQ(svc_sent[40] | svc_sent[41] << 8, 0u);         /* taken */
+        CHECK_EQ(svc_sent[46], 3);                               /* held */
+        svc_ask("INPUT 40001000 10");            /* no room for the body */
+        CHECK_EQ(svc_le32(28), (uint32_t)-22);
+
+        /* INPUT lines are not echoed; other lines are. */
+        out_len = 0;
+        out_text[0] = '\0';
+        text_line(&svc_run, "TinyVCMI FILE INPUT 40001000 20\n");
+        CHECK(strstr(out_text, "INPUT") == NULL);
+        CHECK(svc_run.line_ready);
+        text_line(&svc_run, "TinyVCMI hello\n");
+        CHECK(strstr(out_text, "TinyVCMI hello") != NULL);
         s_ae350_block = NULL;
     }
 

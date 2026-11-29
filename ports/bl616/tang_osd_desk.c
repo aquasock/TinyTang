@@ -620,9 +620,32 @@ static uint8_t pointer_count(int value)
  * both.  A frame goes only when there is something to say -- and only while
  * the link is ours, because the host's pipe owns it while a program is being
  * loaded and those bytes are not ours to interleave. */
+/* For tang_osd_input_take(): filled by pointer_frame() and keyboard_frame()
+ * whether or not the link is theirs, under a critical section of a few
+ * stores, since ae350run's task takes it. */
+static tang_osd_input_t s_input;
+
+void tang_osd_input_take(tang_osd_input_t *out)
+{
+    taskENTER_CRITICAL();
+    *out = s_input;
+    s_input.dx = 0;
+    s_input.dy = 0;
+    s_input.wheel = 0;
+    taskEXIT_CRITICAL();
+}
+
 static void pointer_frame(const tang_mouse_t *mouse)
 {
     static uint8_t last_buttons;
+
+    taskENTER_CRITICAL();
+    s_input.dx += mouse->dx;
+    s_input.dy += mouse->dy;
+    s_input.wheel += mouse->wheel;
+    s_input.buttons = mouse->buttons;
+    s_input.polls++;
+    taskEXIT_CRITICAL();
     const uint8_t payload[6] = {
         0xFFu, 0xFFu, mouse->buttons, pointer_count(mouse->dx),
         pointer_count(mouse->dy), pointer_count(mouse->wheel),
@@ -724,6 +747,11 @@ static void keyboard_frame(const uint8_t mods, const uint8_t keys[6])
     static uint8_t last[7];
     const uint8_t payload[7] = { mods, keys[0], keys[1], keys[2],
                                  keys[3], keys[4], keys[5] };
+
+    taskENTER_CRITICAL();
+    s_input.mods = mods;
+    memcpy(s_input.keys, keys, 6);
+    taskEXIT_CRITICAL();
 
     if (memcmp(payload, last, sizeof payload) == 0) {
         return;

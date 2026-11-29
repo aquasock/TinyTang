@@ -98,4 +98,21 @@ uint8_t tang_osd_desk_block_slot(uint32_t ch);
  * of desktop_run(); it starts off. */
 void tang_osd_desk_set_pointer(bool on);
 
+/* The keyboard and mouse as a program under ae350run reads them, by asking
+ * (its card file service's INPUT request, tang_fpga_uart.c) rather than by
+ * input frames, which the desk can send only while it holds the link and
+ * ae350run holds it then.  Movement and wheel are summed from every poll
+ * since the last take; buttons and the keyboard report are the current
+ * state. */
+typedef struct {
+    int32_t dx, dy, wheel;      /* since the last take */
+    uint8_t buttons;            /* left 1, right 2, middle 4 */
+    uint8_t mods;               /* the HID boot report's modifier byte */
+    uint8_t keys[6];            /* its six usage codes */
+    uint32_t polls;             /* desk polls that saw the devices, ever */
+} tang_osd_input_t;
+
+/* Copy the state and clear the movement. */
+void tang_osd_input_take(tang_osd_input_t *out);
+
 #endif /* TANG_OSD_DESK_H */

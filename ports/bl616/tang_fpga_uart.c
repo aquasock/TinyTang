@@ -2031,7 +2031,11 @@ static void ae350_text(void *ctx, uint8_t byte)
         run->line_damaged = run->line_long || lost != run->lost_mark;
         run->lost_mark = lost;
         run->line_long = false;
-        tdsh_printf("%s\r\n", run->line);
+        /* INPUT requests come every frame the program draws; echoing them
+         * would flood the console and the desk layer drawing it. */
+        if (strncmp(run->line, "TinyVCMI FILE INPUT ", 20) != 0) {
+            tdsh_printf("%s\r\n", run->line);
+        }
         run->line_ready = true;
         run->line_len = 0;
         return;
@@ -3164,6 +3168,31 @@ static void ae350_file_service(ae350_run_t *run, const ae350_link_t *link,
                 reply.body = body;
             }
             (void)f_closedir(&dir);
+        }
+    } else if (strncmp(op, "INPUT ", 6) == 0 &&
+               sscanf(op + 6, "%lx %lx", &address, &room) == 2) {
+        /* The keyboard and mouse since the last INPUT (tang_osd_desk.h), as
+         * 16 bytes: dx, dy and wheel as signed 16-bit, buttons, modifiers,
+         * the six usage codes and two zeros. */
+        static uint8_t input[16];
+        if (room < AE350_FILE_REPLY + sizeof input) {
+            status = AE350_FILE_INVAL;
+        } else {
+            tang_osd_input_t in;
+            tang_osd_input_take(&in);
+            const int32_t v[3] = { in.dx, in.dy, in.wheel };
+            for (int i = 0; i < 3; i++) {
+                const int32_t c = v[i] > 32767 ? 32767 : v[i] < -32768 ? -32768 : v[i];
+                input[2 * i] = (uint8_t)c;
+                input[2 * i + 1] = (uint8_t)((uint32_t)c >> 8);
+            }
+            input[6] = in.buttons;
+            input[7] = in.mods;
+            memcpy(input + 8, in.keys, 6);
+            input[14] = input[15] = 0;
+            size = in.polls;
+            count = sizeof input;
+            reply.body = input;
         }
     } else {
         tdsh_printf("ae350run: a file request it cannot read\r\n");
