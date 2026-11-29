@@ -2857,3 +2857,33 @@ TinyGBA's Video and Audio pages are still placeholders until the core takes a pi
 - User Test: PASS
 
 ---
+
+## 85 COMMIT Unreleased 2026-11-29T11:14:21-07:00
+
+#### Coming From:
+
+Unreleased c448406
+
+#### Purpose:
+
+Find and fix why a Bluetooth LE device that reconnected by itself stopped delivering reports after it dropped, which froze TinyExult's Exult and is BLE-025's intermittent failure to connect.
+
+#### Outcome:
+
+The leak BLE-025 left parked is found and fixed: a reconnection made by the whitelist initiator carried one reference of the port's own that nothing released, so every drop of such a device left its connection object 'disconnected ref 1 held by -', and the second drop since boot filled the LE pool of two, after which the device connected at the link layer, dropped again and delivered no reports, and a pair or connect to it failed with 'could not start connection', until a reboot. The work came from TinyExult (its core-log entry 5), whose Exult, playing under `ae350run` with the Rii K06 on the combo slot, stopped receiving input at its first conversation after two long card loads; the program's new per-window counters showed the desk polling at 25 Hz while every INPUT reply was empty, and `ble`, reached by making the program exit when input stayed dead, listed both pool objects disconnected with one reference and held by no slot, a whitelist-made object having been listed 'connected ref 3' against the 2 entry 63 measured for one made by `pair`. The count was traced through the SDK: `enh_conn_complete()` creates the initiator's object with `bt_conn_add_le()`, keeps a second reference under a Bouffalo fix because it ends with an unref, `set_state(BT_CONN_CONNECTED)` takes the state's, and `hid_by_conn()` took a fourth with `bt_conn_ref()`; the stack releases its two on a disconnect and `hid_disconnected()` released nothing by the rule entry 28 set for the stack's own references. Entry 63's refutation had covered only pair-made objects, forgets and a reconnect failing with HCI 0x3E. In `ports/bl616/tang_ble.c` the new `hid_dev_t.conn_ref_taken` marks that reference, `hid_disconnected()` and `hid_connected()`'s failure path release it, and only it, and `hid_connect()` clears it for a `pair`-made object, whose references the stack owns. The unmodified tree first rebuilt byte for byte to the installed image (SHA-256 `23097ca9aedcde5fbc519042c7520682149f2684d977832608763b9c7da71f68`), the uncommitted `third_party/tinydesk` edits included as before; with the fix `tools/build_both.sh` passes, default 1,067,184 bytes and LE-only 816,208, `tools/tests/run_all.sh --quick` is 48 of 48 with nine skipped, and the image (SHA-256 `ff639cc13c6bc83dab45a535364eed4e30f1d3b6540dc38560860ab8f209e0a0`) was installed with `tools/tinytang_flash.py --yes` and started with the relay sequence, `platform` reporting `c448406-dirty.e4a6996`. On the board the K06, switched off and on repeatedly, came back each time as 'connected ref 3' and left the pool empty after every HCI 0x08 drop, and under Exult it dropped during both loads and came back each time, input resuming after the new game's load and through Iolo's greeting; the operator reported it stable. BLE-025 was revised. `.ai/core.md` was not changed. The core-syntax audit re-read `.ai/core.md` and `.ai/core-syntax.md`, inspected the complete `.ai/` diff, confirmed `.ai/core.md` unchanged and that no settled log entry was altered, checked that the six YAML blocks parse with 181 unique record IDs, the fast index's missing TOOL-023 to TOOL-026 predating this cycle, and validated this entry as number 85 of 100 with six canonical sections in order, a one-sentence Purpose, prose in Outcome and Next Steps, only eligible paths in Files Modified and allowed Status values.
+
+#### Next Steps:
+
+Watch for 'disconnected ref 1 held by -' in `ble` after forgets and failed connects, the cases this fix does not touch; a recurrence there points back to entry 63's unproven SDK race. The fast index lacks TOOL-023 to TOOL-026, to be added in the next cycle that touches the reference. Entry 84's open items stand.
+
+#### Files Modified:
+
+- ports/bl616/tang_ble.c
+
+#### Status:
+
+- Build: PASS
+- Deployment: PASS
+- User Test: PASS
+
+---

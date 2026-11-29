@@ -642,6 +642,16 @@ typedef struct {
      * not given underflows bt_conn_unref(), whose BT_ASSERT(old > 0) resets the
      * board on 2.3.36. */
     bool conn_owned;
+    /* True when hid_by_conn() took `conn`'s reference itself, for a connection
+     * the whitelist initiator made.  The stack does not know of that one: on a
+     * disconnect it releases its own two, the connected state's and the one
+     * enh_conn_complete() keeps for an initiator connection, and this one was
+     * left behind, an object 'disconnected ref 1 held by -' after every drop of
+     * a device that had reconnected by itself.  Two of them fill the pool of
+     * two and no LE device connects again until a reboot (BLE-025).  So it is
+     * released in hid_disconnected() and in hid_connected()'s failure path,
+     * and only when this is set. */
+    bool conn_ref_taken;
     char name[TANG_BOND_NAME_LEN];
     /* The paired device is to be reconnected whenever it is not connected:
      * while waiting it is on the controller's whitelist, and the reconnect
@@ -789,6 +799,7 @@ static hid_dev_t *hid_by_conn(struct bt_conn *conn)
         if (d->armed && !d->conn && dst && bt_addr_le_cmp(dst, &d->addr) == 0) {
             d->conn = bt_conn_ref(conn);
             d->conn_owned = true;     /* a reference we took ourselves */
+            d->conn_ref_taken = true; /* and must release ourselves */
             return d;
         }
     }
@@ -1487,6 +1498,13 @@ static void hid_connected(struct bt_conn *conn, u8_t err)
          * on (BT_ASSERT(old > 0)), resetting the board. */
         d->conn = NULL;
         d->conn_owned = false;
+        if (d->conn_ref_taken) {
+            /* hid_by_conn()'s own reference, the stack's being dropped by the
+             * stack: the callback's caller still holds its lookup reference,
+             * so the object is not freed under us here. */
+            d->conn_ref_taken = false;
+            bt_conn_unref(conn);
+        }
         if (d->armed) {
             d->state = HID_WAITING;
             ble_arm_later(d);
@@ -1559,9 +1577,16 @@ static void hid_disconnected(struct bt_conn *conn, u8_t reason)
      * reference is released after this callback returns.  Releasing ours as
      * well dropped a reference that was never there -- two references and
      * three releases -- which bt_conn_unref()'s BT_ASSERT(old > 0) turns into
-     * a board reset on 2.3.36 (core-log entry 28). */
+     * a board reset on 2.3.36 (core-log entry 28).  The exception is the
+     * reference hid_by_conn() took for a whitelist reconnection, which is ours
+     * alone and is released here (conn_ref_taken); left, it kept the object
+     * 'disconnected ref 1 held by -' (BLE-025). */
     d->conn = NULL;
     d->conn_owned = false;
+    if (d->conn_ref_taken) {
+        d->conn_ref_taken = false;
+        bt_conn_unref(conn);
+    }
     if (d->armed) {
         /* Back on the whitelist, to be reconnected when it next advertises. */
         d->state = HID_WAITING;
@@ -2386,6 +2411,7 @@ static int hid_connect(hid_dev_t *d, const bt_addr_le_t *addr, const char *name,
     }
     d->conn = bt_conn_create_le(addr, TANG_CONN_PARAM_BLUEZ);
     d->conn_owned = (d->conn != NULL) && (existing == NULL);
+    d->conn_ref_taken = false;            /* the stack releases this kind itself */
     if (!d->conn) {
         d->state = HID_IDLE;
         ble_auto_resume();
