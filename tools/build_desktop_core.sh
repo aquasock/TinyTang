@@ -7,7 +7,7 @@ set -euo pipefail
 
 # Toolchains live in the shared Tang-Build checkout beside this repository;
 # TANG_TOOLS (or OSS_CAD_SUITE / NEXTPNR_BUILD / GOWINHOME / PYDEPS) overrides.
-tang_tools=${TANG_TOOLS:-$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../../Tang-Build/toolchain" 2>/dev/null && pwd)}
+tang_tools=${TANG_TOOLS:-$(cd -- "$(git -C "$(dirname -- "${BASH_SOURCE[0]}")" rev-parse --show-toplevel 2>/dev/null)/../Tang-Build/toolchain" 2>/dev/null && pwd)}
 root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 prepare=0
 placement=2
