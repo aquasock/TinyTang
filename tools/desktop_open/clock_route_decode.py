@@ -33,6 +33,7 @@ SPDX-License-Identifier: MIT
 
 import argparse
 import os
+import pathlib
 import sys
 
 from apycula import fse_parser, wirenames as wnames
@@ -117,8 +118,9 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("bitstreams", nargs="+", help="LABEL=path.fs")
-    ap.add_argument("--gowinhome", default=os.environ.get("GOWINHOME",
-                                                          "/home/vash/tools/gowin-1.9.11.03"))
+    ap.add_argument("--gowinhome", default=os.environ.get("GOWINHOME")
+                    or str(pathlib.Path(__file__).resolve().parents[2] / ".." / "Tang-Build"
+                           / "toolchain" / "gowin-1.9.11.03"))
     ap.add_argument("--out")
     ap.add_argument("--selects", action="store_true",
                     help="report the spine select ports instead of the clock pips")

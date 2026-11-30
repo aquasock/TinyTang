@@ -6,8 +6,8 @@ the first step of the clock-tree cycle (core-log entry 88).
 ## How to reproduce
 
 ```sh
-GOWINHOME=/home/vash/tools/gowin-1.9.11.03 \
-PYTHONPATH=/run/media/vash/GIT/apicula-mathieufro:/home/vash/tools/pydeps \
+GOWINHOME=/run/media/vash/GIT/Tang-Build/toolchain/gowin-1.9.11.03 \
+PYTHONPATH=/run/media/vash/GIT/apicula-mathieufro:/run/media/vash/GIT/Tang-Build/toolchain/pydeps \
 python3 tools/desktop_open/clock_inventory.py \
     --chipdb /run/media/vash/GIT/apicula-mathieufro/apycula/GW5AST-138C.msgpack.xz
 ```
@@ -154,8 +154,8 @@ HDMI, VGA and the OLED.
 Reproduce the decode:
 
 ```sh
-PYTHONPATH=/run/media/vash/GIT/apicula-mathieufro:/home/vash/tools/pydeps \
-/home/vash/oss-cad-suite/py3bin/python3 tools/desktop_open/clock_route_decode.py \
+PYTHONPATH=/run/media/vash/GIT/apicula-mathieufro:/run/media/vash/GIT/Tang-Build/toolchain/pydeps \
+/run/media/vash/GIT/Tang-Build/toolchain/oss-cad-suite/py3bin/python3 tools/desktop_open/clock_route_decode.py \
     vendor=VENDOR.fs open=OPEN.fs            # clock pips
     ... --selects                            # spine select ports
 ```

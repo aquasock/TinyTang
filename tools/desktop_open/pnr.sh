@@ -32,6 +32,10 @@
 # bitstream that did not boot on hardware (2026-10-09), so it is not carried
 # here; this script builds the plain configuration that boots VGA.
 set -euo pipefail
+
+# Toolchains live in the shared Tang-Build checkout beside this repository;
+# TANG_TOOLS (or OSS_CAD_SUITE / NEXTPNR_BUILD / GOWINHOME / PYDEPS) overrides.
+tang_tools=${TANG_TOOLS:-$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../../Tang-Build/toolchain" 2>/dev/null && pwd)}
 export LC_ALL=C
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -68,7 +72,7 @@ fi
 # an attempt to reproduce a recorded core with the pinned toolchain was
 # measuring the wrong binary and looked like a reproduction failure.  Both
 # spellings now resolve, NEXTPNR_HIMBAECHEL winning when it is set explicitly.
-default_nextpnr=/home/vash/tools/nextpnr-mathieufro/nextpnr-himbaechel
+default_nextpnr=$tang_tools/nextpnr-mathieufro/nextpnr-himbaechel
 if [[ -n ${NEXTPNR_BUILD:-} ]]; then
     default_nextpnr=$NEXTPNR_BUILD/nextpnr-himbaechel
 fi

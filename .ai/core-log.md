@@ -2918,3 +2918,38 @@ TinyExult's next cycle rebuilds Exult's gamedat from its newest save at start, w
 - User Test: PASS
 
 ---
+
+## 87 COMMIT Unreleased 2026-11-30T16:51:30-07:00
+
+#### Coming From:
+
+Unreleased 251cbb9
+
+#### Purpose:
+
+Move the open-flow toolchain paths out of `/home/vash` into the shared `Tang-Build/toolchain`, at the operator's direction that nothing TinyTang builds from a home directory.
+
+#### Outcome:
+
+TinyTang's desktop-core and HDMI-test scripts, the `desktop_open` build and place-and-route scripts, and the clock-route decoder now resolve every toolchain from the shared `Tang-Build/toolchain` directory. Each shell script gains a preamble deriving `tang_tools` from its own location, so a checkout moved anywhere still resolves and `TANG_TOOLS` moves the whole set, and the four scripts' references to `/home/vash/oss-cad-suite`, `/home/vash/tools/nextpnr-mathieufro`, `/home/vash/tools/gowin-1.9.11.03` and `/home/vash/tools/pydeps` now name `$tang_tools`; all four parse. `tools/desktop_open/clock_route_decode.py` takes `GOWINHOME` and otherwise derives the Gowin IDE from its own location, and needed an `import pathlib` for that, which was added and the module confirmed to parse; its `parents[2]` depth was checked against the file's position rather than assumed. `docs/clock-tree-inventory.md`'s three recorded command lines now name the shared directory, as a documentation update rather than as a rewrite of what was measured. The one remaining `/home/vash` reference in the tooling is a docstring example in `tools/tinytang_put.py` naming a ROM file on the operator's Desktop; it is a usage example and not a toolchain path, so it was left. No build or board work was done, so the BLE, desktop-core and HDMI findings this log carries are unchanged. `.ai/core.md` was not changed. The core-syntax audit re-read `.ai/core.md` and `.ai/core-syntax.md`, inspected the complete `.ai/` diff, confirmed `.ai/core.md` unchanged and that no settled log entry was altered, checked this entry's six sections and their canonical order, prose in Outcome and Next Steps, allowed Status values, and that the active log holds 87 of the 100 entries the ring buffer allows.
+
+#### Next Steps:
+
+The siblings still naming `/home/vash` are Tang-PSX, TinyMaps, Tiny89, and the `.ai` records of TinyPhosphor and MiSTer-DCSS, which cite paths as history and need no code change; after those, `/home/vash/tools` and `/home/vash/oss-cad-suite` can be deleted, together with the `.cache/tangcore-dev` and `.cache/tang-phosphor-dev` trees that Tang-Phosphor and this project's BL616 builds read, which want relocating with verification rather than a bare move.
+
+#### Files Modified:
+
+- docs/clock-tree-inventory.md
+- tools/build_desktop_core.sh
+- tools/build_hdmi_test.sh
+- tools/desktop_open/build.sh
+- tools/desktop_open/clock_route_decode.py
+- tools/desktop_open/pnr.sh
+
+#### Status:
+
+- Build: N/A
+- Deployment: N/A
+- User Test: N/A
+
+---

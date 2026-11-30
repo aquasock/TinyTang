@@ -5,7 +5,7 @@
 #   tools/desktop_open/build.sh <reconstructed-design-tree> [out-dir]
 #
 #   NEXTPNR_BUILD   directory holding nextpnr-himbaechel
-#                   (default /home/vash/tools/nextpnr-mathieufro)
+#                   (default $tang_tools/nextpnr-mathieufro)
 #   APICULA_FORK    the fork's apycula (default /run/media/vash/GIT/apicula-mathieufro)
 #
 # This is the three steps the project has been running by hand: synthesis
@@ -33,6 +33,10 @@
 #
 # SPDX-License-Identifier: MIT
 set -euo pipefail
+
+# Toolchains live in the shared Tang-Build checkout beside this repository;
+# TANG_TOOLS (or OSS_CAD_SUITE / NEXTPNR_BUILD / GOWINHOME / PYDEPS) overrides.
+tang_tools=${TANG_TOOLS:-$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../../Tang-Build/toolchain" 2>/dev/null && pwd)}
 export LC_ALL=C
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -46,7 +50,7 @@ tree=$(cd "$tree" && pwd)
 out=${2:-$tree/.open-fs}
 
 A=${APICULA_FORK:-/run/media/vash/GIT/apicula-mathieufro}
-NPNR=${NEXTPNR_BUILD:-/home/vash/tools/nextpnr-mathieufro}
+NPNR=${NEXTPNR_BUILD:-$tang_tools/nextpnr-mathieufro}
 # The placement seed.  Placement decides which clock spines each clock takes and
 # how much skew it accumulates.  With pll_nes pinned to PLL_R[0], seed 3 is the
 # hardware-proven core of desktop ABI 1.3 (24a11e81a46c: `clk` through SPINE18
@@ -58,8 +62,8 @@ NPNR=${NEXTPNR_BUILD:-/home/vash/tools/nextpnr-mathieufro}
 # takes an unproven spine (core-log entries 67 and 94, TOOL-021).
 SEED=${NEXTPNR_SEED:-3}
 export NEXTPNR_SEED=$SEED
-PY=${PY:-/home/vash/oss-cad-suite/py3bin/python3}
-PYDEPS=${PYDEPS:-/home/vash/tools/pydeps}
+PY=${PY:-$tang_tools/oss-cad-suite/py3bin/python3}
+PYDEPS=${PYDEPS:-$tang_tools/pydeps}
 DEVICE_PART="GW5AST-LV138PG484AC1/I0"
 DEVICE_FAMILY="GW5AST-138C"
 

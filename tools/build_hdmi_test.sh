@@ -25,6 +25,10 @@
 # core's; the Gowin build of this core chose PLL_B[2] / PLL_R[2]).  The output directory receives hdmi_test.bin and
 # a copy stamped with its sha256 prefix, plus the logs.
 set -euo pipefail
+
+# Toolchains live in the shared Tang-Build checkout beside this repository;
+# TANG_TOOLS (or OSS_CAD_SUITE / NEXTPNR_BUILD / GOWINHOME / PYDEPS) overrides.
+tang_tools=${TANG_TOOLS:-$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../../Tang-Build/toolchain" 2>/dev/null && pwd)}
 export LC_ALL=C
 root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 flow="${1:-}"
@@ -97,7 +101,7 @@ printf 'create_clock -name sys_clk -period 20 [get_nets {sys_clk}]\ncreate_clock
 (( oddr )) && pixel=126
 
 if [[ $flow == gowin ]]; then
-    gowin_sh="${GOWIN_SH:-/home/vash/tools/gowin-1.9.11.03/IDE/bin/gw_sh}"
+    gowin_sh="${GOWIN_SH:-$tang_tools/gowin-1.9.11.03/IDE/bin/gw_sh}"
     [[ -x "$gowin_sh" ]] || { echo "Gowin gw_sh missing; set GOWIN_SH" >&2; exit 1; }
     export QT_QPA_PLATFORM="${QT_QPA_PLATFORM:-offscreen}"
     if [[ -f /usr/lib/x86_64-linux-gnu/libfreetype.so.6 ]]; then
@@ -110,9 +114,9 @@ if [[ $flow == gowin ]]; then
     install -m 644 "$src/impl/pnr/hdmi_test.bin" "$out/hdmi_test.bin"
 else
     A=${APICULA_FORK:-/run/media/vash/GIT/apicula-mathieufro}
-    NPNR=${NEXTPNR_BUILD:-/home/vash/tools/nextpnr-mathieufro}
-    PY=${PY:-/home/vash/oss-cad-suite/py3bin/python3}
-    PYDEPS=${PYDEPS:-/home/vash/tools/pydeps}
+    NPNR=${NEXTPNR_BUILD:-$tang_tools/nextpnr-mathieufro}
+    PY=${PY:-$tang_tools/oss-cad-suite/py3bin/python3}
+    PYDEPS=${PYDEPS:-$tang_tools/pydeps}
     suite="$HOME/oss-cad-suite"
     # shellcheck disable=SC1091
     source "$suite/environment"

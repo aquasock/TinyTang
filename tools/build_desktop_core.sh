@@ -4,6 +4,10 @@
 # directory, then build it with the Gowin IDE.  The open flow
 # (tools/build_desktop_core_open.sh) stages the same way.
 set -euo pipefail
+
+# Toolchains live in the shared Tang-Build checkout beside this repository;
+# TANG_TOOLS (or OSS_CAD_SUITE / NEXTPNR_BUILD / GOWINHOME / PYDEPS) overrides.
+tang_tools=${TANG_TOOLS:-$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../../Tang-Build/toolchain" 2>/dev/null && pwd)}
 root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 prepare=0
 placement=2
@@ -32,7 +36,7 @@ printf '%s\n' "$source_dir" > "$build/source-path.txt"
 )
 echo "desktop source: $source_dir"
 if (( prepare )); then exit 0; fi
-gowin_sh="${GOWIN_SH:-/home/vash/tools/gowin-1.9.11.03/IDE/bin/gw_sh}"
+gowin_sh="${GOWIN_SH:-$tang_tools/gowin-1.9.11.03/IDE/bin/gw_sh}"
 [[ -x "$gowin_sh" ]] || { echo "Gowin gw_sh missing; set GOWIN_SH" >&2; exit 1; }
 out="$build/place$placement"
 mkdir -p "$out"
