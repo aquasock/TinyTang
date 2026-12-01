@@ -2987,3 +2987,38 @@ The BLE, desktop-core and HDMI findings this log carries are unchanged, and the 
 - User Test: N/A
 
 ---
+
+## 89 COMMIT Unreleased 2026-11-30T20:07:29-07:00
+
+#### Coming From:
+
+Unreleased 0eaf587
+
+#### Purpose:
+
+Give the desktop a TinyExult entry that starts Ultima VII directly, and with it the DDR3 bring-up an AE350 app needs before a DDR3 core will answer.
+
+#### Outcome:
+
+The desktop gains a TinyExult app, and the fault that first stopped it is fixed at its cause. The app is `ports/bl616/tinyexult_app.cpp`, modelled on TinyCreature because that is the existing app with one fixed program and no library: it has no pages, no cartridge list and no launcher, and opening the window starts the game. The first version loaded the core and called `tang_ae350_run`, and the window came back saying `Returned to TinyDesk (1)`: the core had configured, but `tang_ae350_run` never saw a boot ROM and gave up after its five 1.5 s looks. The cause is structural rather than a bug in the app — `fpga/ddr3_ctrl/ctrl_glue.v` holds the AE350 in reset until a host trains the DDR3 and sends `0x3C 0x50`, which is what `tools/tang_up.sh` does from a PC between `tangload` and the program; every console core's A25 instead runs as soon as it is configured, which is why no existing app needs this step. So `tang_fpga_uart.c` gains `tang_ae350_ddr3_up()`: it puts the link at 2 Mbaud, polls the diagnostics' frame `0x39` until training reports done with error 0 and all four lanes locked, sends `0x3C 0x20` to stop the memory test before `0x3C 0x50` to hand the controller over (the order DDR3-006 requires, a running test returning its in-flight reads to the CPU), and then waits for the boot ROM's own `LOAD` line as the proof the A25 left reset. Those frames are the diagnostics protocol and carry no length byte, so `tang_fpga_frame` cannot send them and a small raw sender sits beside it; the frame layout and every threshold were read from `tools/ddr3_write_probe.py` rather than guessed, which corrected a first attempt that tested the status frame `0x03` instead of the training frame `0x39` and would have reported training on a controller that had not trained. The app now calls it after the core load, sets the program's 5 Mbaud itself as `tang_up.sh`'s `fpgabaud -raw` does, and reports a failed bring-up in its window instead of returning silently. Two other faults were found on the way. `Makefile` defaulted the SDK and the BL616 toolchain to `$(HOME)/.cache/tangcore-dev`, the tree deleted when the toolchains moved to `Tang-Build/toolchain`, so the firmware could not build at all; both now derive from `TANG_TOOLS`. And the app's first draft carried a `s_started_once` flag that would have stopped the game starting again after the player quit it, which was removed. The firmware is flashed and its `platform` answer names this cycle's build. `.ai/core.md` was not changed. The core-syntax audit re-read `.ai/core.md` and `.ai/core-syntax.md`, inspected the complete `.ai/` diff, confirmed `.ai/core.md` unchanged and that no settled log entry was altered, checked this entry's six sections and their canonical order, prose in Outcome and Next Steps, allowed Status values, and that the active log holds 89 of the 100 entries the ring buffer allows.
+
+#### Next Steps:
+
+Test the desktop entry on the board: F10, TinyExult, and the game should appear without a launcher. Two things are owed after it. The keyboard and mouse stopped responding after the failed launch this cycle tried, before the bring-up existed, and did not recover without a reboot; `s_pipe` is cleared on the error path, so that may be a consequence of the failed run rather than a fault of its own, and it should be re-checked with a working launch before being chased. And the card needs `root/ae350/tinyexult-play.elf`, the stripped program, which was put there this cycle from TinyExult's `build/card`; a release should carry it beside the other players as `docs/releases` lists them. The DDR3 bring-up is proven only by the sequence it sends and the boot ROM's answer, so the first run is its first real test.
+
+#### Files Modified:
+
+- CMakeLists.txt
+- Makefile
+- ports/bl616/td_desktop_bl616.c
+- ports/bl616/tang_ae350_run.h
+- ports/bl616/tang_fpga_uart.c
+- ports/bl616/tinyexult_app.cpp
+
+#### Status:
+
+- Build: PASS
+- Deployment: PASS
+- User Test: NOT RUN
+
+---

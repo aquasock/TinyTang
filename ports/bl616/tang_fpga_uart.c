@@ -3391,6 +3391,174 @@ int tang_ae350_cartridge_cgb(void)
 
 static int ae350_run(const char *player, const char *data);
 
+/* ------------------------------------------------------ the DDR3 bring-up --
+ *
+ * The AE350 image is not like the console cores: its fabric holds the A25 in
+ * reset and runs a DDR3 controller memory test, and a host has to train, stop
+ * the test and hand the controller over before the boot ROM will say a word.
+ * `tools/tang_up.sh` does that from a PC over the diagnostics link; a desktop
+ * app cannot, so the same sequence lives here.  The frames are the ones
+ * tools/ddr3_write_probe.py sends:
+ *
+ *   AA 00 03 01       status, 0x24 payload bytes; training done when the
+ *                     first byte's bits say so and every lane reads
+ *                     `lanes locked 1111` in the boot ROM's own words
+ *   AA 00 3C 20       stop the memory test
+ *   AA 00 3C 50       hand the controller to the AE350 (DDDR3-006: the test
+ *                     must be stopped first or its in-flight reads come back
+ *                     as the CPU's)
+ *
+ * This is the diagnostics protocol, not the boot ROM's: it is raw frames with
+ * no length byte, so tang_fpga_frame cannot carry it, and it runs at 2 Mbaud
+ * before the switch to the program's rate.
+ */
+
+#define DDR3_DIAG_MAGIC    0xAAu
+#define DDR3_CMD_SEQ       0x39u   /* the training's result, 72 payload bytes */
+#define DDR3_SEQ_REPLY     0x09u
+#define DDR3_SEQ_BYTES     72u
+#define DDR3_CMD_CTRL      0x3Cu
+#define DDR3_CTRL_STOP     0x20u
+#define DDR3_CTRL_HANDOVER 0x50u
+
+/* Send one diagnostics frame: magic, 00, command, argument.  The request has
+ * no length byte; the reply's third byte names the reply and its fourth the
+ * payload length. */
+static bool ddr3_send(uint8_t command, uint8_t argument)
+{
+    const uint8_t frame[4] = {DDR3_DIAG_MAGIC, 0x00, command, argument};
+    return uart_write(frame, sizeof frame) == 0;
+}
+
+/* Ask `command` and collect a reply of `reply` naming `payload` bytes.  A
+ * frame can be lost while the core is still configuring, so this retries. */
+static bool ddr3_query(uint8_t command, uint8_t reply, uint8_t *out,
+                       size_t payload, uint32_t timeout_ms)
+{
+    const size_t total = 4 + payload;
+    const uint64_t deadline = bflb_mtimer_get_time_ms() + timeout_ms;
+
+    for (;;) {
+        if (ddr3_send(command, 1)) {
+            size_t got = 0;
+            const uint64_t until = bflb_mtimer_get_time_ms() + 1500;
+            while (got < total && bflb_mtimer_get_time_ms() < until) {
+                uint8_t byte;
+                if (rx_pop(&byte)) {
+                    out[got++] = byte;
+                } else {
+                    vTaskDelay(1);
+                }
+            }
+            if (got == total && out[0] == DDR3_DIAG_MAGIC && out[1] == 0x00 &&
+                out[2] == reply && out[3] == payload) {
+                return true;
+            }
+        }
+        if (bflb_mtimer_get_time_ms() >= deadline) {
+            return false;
+        }
+        vTaskDelay(250);
+    }
+}
+
+/* Train, stop the memory test and hand the controller to the AE350, then wait
+ * for the boot ROM to say it is waiting.  Returns 0 when the program can be
+ * sent.  The link is left at 2 Mbaud, the diagnostics rate; the caller sets
+ * the program's own rate, as tools/tang_up.sh does.
+ *
+ * The frames are tools/ddr3_write_probe.py's and the order is
+ * tools/tang_up.sh's: 0x3C 0x20 stops the test before 0x3C 0x50 hands over,
+ * because a test still running returns its in-flight reads to the CPU
+ * (DDR3-006).  This is the diagnostics protocol, not the boot ROM's, so it is
+ * raw frames without tang_fpga_frame's length byte. */
+int tang_ae350_ddr3_up(void)
+{
+    uint8_t seq[4 + DDR3_SEQ_BYTES];
+
+    if (tang_fpga_link_open() != 0) {
+        tdsh_printf("exult: cannot bring up UART1\r\n");
+        return 1;
+    }
+    /* The diagnostics unit is always at 2 Mbaud, whatever rate a program was
+     * last run at, so the link is put there before anything is sent. */
+    if (tang_fpga_set_baud(2000000) != 0) {
+        tdsh_printf("exult: cannot set UART1 to 2 Mbaud\r\n");
+        return 1;
+    }
+    tang_fpga_drain();
+
+    /* Frame 0x39's first byte: bit 7 training done, low nibble the error, and
+     * byte 2's low nibble which lanes locked.  Training takes ten seconds or
+     * more after configuration. */
+    bool trained = false;
+    for (int i = 0; i < 40 && !trained; i++) {
+        if (ddr3_query(DDR3_CMD_SEQ, DDR3_SEQ_REPLY, seq, DDR3_SEQ_BYTES, 3000)) {
+            const uint8_t *b = seq + 4;
+            const unsigned done = b[0] >> 7;
+            const unsigned busy = (b[0] >> 6) & 1u;
+            const unsigned err = b[0] & 15u;
+            const unsigned locked = b[2] & 15u;
+            if (done && err == 0 && locked == 0xFu) {
+                tdsh_printf("exult: DDR3 trained, error %u, lanes locked %u%u%u%u\r\n",
+                            err, (locked >> 3) & 1u, (locked >> 2) & 1u,
+                            (locked >> 1) & 1u, locked & 1u);
+                trained = true;
+                break;
+            }
+            if (!busy && !done && err != 0) {
+                tdsh_printf("exult: DDR3 training failed, error %u\r\n", err);
+                return 1;
+            }
+        }
+        vTaskDelay(500);
+    }
+    if (!trained) {
+        tdsh_printf("exult: DDR3 did not finish training\r\n");
+        return 1;
+    }
+
+    if (!ddr3_send(DDR3_CMD_CTRL, DDR3_CTRL_STOP)) {
+        tdsh_printf("exult: cannot stop the DDR3 memory test\r\n");
+        return 1;
+    }
+    vTaskDelay(50);
+    if (!ddr3_send(DDR3_CMD_CTRL, DDR3_CTRL_HANDOVER)) {
+        tdsh_printf("exult: cannot hand the DDR3 to the AE350\r\n");
+        return 1;
+    }
+    vTaskDelay(100);
+
+    tang_fpga_drain();
+
+    /* The boot ROM says `LOAD` about once a second once the A25 is out of
+     * reset; seeing it is what proves the hand-over took. */
+    char line[64];
+    size_t used = 0;
+    const uint64_t deadline = bflb_mtimer_get_time_ms() + 10000;
+    while (bflb_mtimer_get_time_ms() < deadline) {
+        uint8_t byte;
+        if (!rx_pop(&byte)) {
+            vTaskDelay(1);
+            continue;
+        }
+        if (byte == '\n' || byte == '\r') {
+            line[used] = '\0';
+            if (strstr(line, "LOAD") != NULL) {
+                tdsh_printf("exult: the A25 is up, waiting for its program\r\n");
+                return 0;
+            }
+            used = 0;
+            continue;
+        }
+        if (used + 1 < sizeof line) {
+            line[used++] = (char)byte;
+        }
+    }
+    tdsh_printf("exult: the A25 did not come out of reset after the hand-over\r\n");
+    return 1;
+}
+
 int tang_ae350_run(const char *player, const char *data)
 {
     s_ae350_block = malloc(AE350_LOAD_BLOCK);

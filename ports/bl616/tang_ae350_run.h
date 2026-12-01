@@ -13,6 +13,14 @@
 #ifndef TANG_AE350_RUN_H
 #define TANG_AE350_RUN_H
 
+/* Train a DDR3 controller core's memory, stop its test and hand the
+ * controller to the AE350, then wait for the boot ROM to say it is waiting.
+ * Returns 0 when a program can be sent.  Only the DDR3 cores need this: the
+ * console cores' A25 runs as soon as they are configured.  The link is left
+ * at 2 Mbaud, so a caller that wants another rate sets it with
+ * tang_fpga_set_baud() before calling tang_ae350_run(). */
+int tang_ae350_ddr3_up(void);
+
 /* Send <player_real> to an AE350 core and run it, sending
  * <data_real> when the program asks for a file and following its output until
  * it exits.  Both are FatFS paths the port mounts ("/sd/root/..."), already

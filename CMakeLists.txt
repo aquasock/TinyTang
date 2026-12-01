@@ -168,6 +168,9 @@ else()
                                ports/bl616/tinysnes_app.cpp
                                # TinyGBA: the cartridge library, page one.
                                ports/bl616/tinygba_app.cpp
+                               # TinyExult: one fixed game, so no library and
+                               # no pages -- the window opens and starts it.
+                               ports/bl616/tinyexult_app.cpp
                                ports/bl616/tinyreader_app.cpp
                                ports/bl616/tiny89_app.cpp
                                # TinyCreature: its fixed Celtic scene launcher.

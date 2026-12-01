@@ -8,8 +8,13 @@
 # ~/.cache/tangcore-dev/sdk is kept only for rollback.
 
 SDK_DEMO_PATH ?= .
-BL_SDK_BASE   ?= $(HOME)/.cache/tangcore-dev/sdk-2.3.36
-TOOLCHAIN_BIN ?= $(HOME)/.cache/tangcore-dev/toolchain/bin
+# The toolchain and SDK live in the shared Tang-Build checkout beside this
+# repository, not in ~/.cache: a home directory is outside version control, and
+# a machine migration that loses it breaks every build at once.  Both keep their
+# own override.
+TANG_TOOLS    ?= $(abspath $(CURDIR)/../Tang-Build/toolchain/tangcore-dev)
+BL_SDK_BASE   ?= $(TANG_TOOLS)/sdk-2.3.36
+TOOLCHAIN_BIN ?= $(TANG_TOOLS)/toolchain/bin
 
 # Reproducible build stamp.
 #
