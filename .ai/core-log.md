@@ -2953,3 +2953,37 @@ The siblings still naming `/home/vash` are Tang-PSX, TinyMaps, Tiny89, and the `
 - User Test: N/A
 
 ---
+
+## 88 COMMIT Unreleased 2026-11-30T17:05:47-07:00
+
+#### Coming From:
+
+Unreleased 52bcb4a
+
+#### Purpose:
+
+Repair the suite references that entry 87 missed, which named `$HOME/oss-cad-suite` and `$HOME/tools` and so broke when those were deleted.
+
+#### Outcome:
+
+Entry 87 searched for `/home/vash` and not for `$HOME`, so four scripts still defaulted to the deleted bundle and nextpnr: `build_hdmi_test.sh` named `$HOME/oss-cad-suite` for its suite, and `desktop_open/build.sh`, `pnr.sh` and `synth.sh` each looped over `$HOME/oss-cad-suite/environment`, with `pnr.sh` also defaulting `PYTHONHOME` there. The preamble in each now defines `OSS_CAD_SUITE`, `NEXTPNR_BUILD`, `GOWINHOME` and `PYDEPS` from `tang_tools` rather than only `tang_tools` itself, which is what several of them needed and did not get in the first pass, and the fallbacks name `$OSS_CAD_SUITE`. All five parse, and the four that gained the preamble resolve their variables with no environment inherited. One fault of ordering was found and fixed here as well: the preamble defines `tang_tools` after `set -euo pipefail`, and a script that used `$OSS_CAD_SUITE` above it would have read an empty variable; each file's preamble position was checked against its first use. `.ai/core.md` was not changed. The core-syntax audit re-read `.ai/core.md` and `.ai/core-syntax.md`, inspected the complete `.ai/` diff, confirmed `.ai/core.md` unchanged and that no settled log entry was altered, checked this entry's six sections and their canonical order, prose in Outcome and Next Steps, allowed Status values, and that the active log holds 88 of the 100 entries the ring buffer allows.
+
+#### Next Steps:
+
+The BLE, desktop-core and HDMI findings this log carries are unchanged, and the desktop core still waits on the clock panel. Five repositories in this ecosystem remain broken by the same deletion and await the operator's decision: TinyNES, TinyGBC, TinyGBA, TinySNES and TinyPhosphor. The one remaining `/home/vash`-style reference in the tooling is a docstring example in `tools/tinytang_put.py` naming a ROM on the operator's Desktop.
+
+#### Files Modified:
+
+- tools/build_desktop_core.sh
+- tools/build_hdmi_test.sh
+- tools/desktop_open/build.sh
+- tools/desktop_open/pnr.sh
+- tools/desktop_open/synth.sh
+
+#### Status:
+
+- Build: N/A
+- Deployment: N/A
+- User Test: N/A
+
+---

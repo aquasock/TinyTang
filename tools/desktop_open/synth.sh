@@ -36,7 +36,7 @@ tree=$(cd "$tree" && pwd)
 # may not ship the gowin cell library at all.  Set SYNTH_DESKTOP_NO_ENV=1 to
 # use whatever yosys is already on PATH.
 if [[ -z ${SYNTH_DESKTOP_NO_ENV:-} ]]; then
-    for env in "$HOME/oss-cad-suite/environment" /opt/oss-cad-suite/environment; do
+    for env in "$OSS_CAD_SUITE/environment" /opt/oss-cad-suite/environment; do
         [[ -f $env ]] && { source "$env"; break; }
     done
 fi

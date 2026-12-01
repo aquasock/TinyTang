@@ -29,6 +29,10 @@ set -euo pipefail
 # Toolchains live in the shared Tang-Build checkout beside this repository;
 # TANG_TOOLS (or OSS_CAD_SUITE / NEXTPNR_BUILD / GOWINHOME / PYDEPS) overrides.
 tang_tools=${TANG_TOOLS:-$(cd -- "$(git -C "$(dirname -- "${BASH_SOURCE[0]}")" rev-parse --show-toplevel 2>/dev/null)/../Tang-Build/toolchain" 2>/dev/null && pwd)}
+OSS_CAD_SUITE=${OSS_CAD_SUITE:-$tang_tools/oss-cad-suite}
+NEXTPNR_BUILD=${NEXTPNR_BUILD:-$tang_tools/nextpnr-mathieufro}
+GOWINHOME=${GOWINHOME:-$tang_tools/gowin-1.9.11.03}
+PYDEPS=${PYDEPS:-$tang_tools/pydeps}
 export LC_ALL=C
 root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 flow="${1:-}"
@@ -117,7 +121,7 @@ else
     NPNR=${NEXTPNR_BUILD:-$tang_tools/nextpnr-mathieufro}
     PY=${PY:-$tang_tools/oss-cad-suite/py3bin/python3}
     PYDEPS=${PYDEPS:-$tang_tools/pydeps}
-    suite="$HOME/oss-cad-suite"
+    suite="$OSS_CAD_SUITE"
     # shellcheck disable=SC1091
     source "$suite/environment"
     # The suite's environment unsets PYTHONHOME; nextpnr's embedded Python and

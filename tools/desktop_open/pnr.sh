@@ -36,6 +36,10 @@ set -euo pipefail
 # Toolchains live in the shared Tang-Build checkout beside this repository;
 # TANG_TOOLS (or OSS_CAD_SUITE / NEXTPNR_BUILD / GOWINHOME / PYDEPS) overrides.
 tang_tools=${TANG_TOOLS:-$(cd -- "$(git -C "$(dirname -- "${BASH_SOURCE[0]}")" rev-parse --show-toplevel 2>/dev/null)/../Tang-Build/toolchain" 2>/dev/null && pwd)}
+OSS_CAD_SUITE=${OSS_CAD_SUITE:-$tang_tools/oss-cad-suite}
+NEXTPNR_BUILD=${NEXTPNR_BUILD:-$tang_tools/nextpnr-mathieufro}
+GOWINHOME=${GOWINHOME:-$tang_tools/gowin-1.9.11.03}
+PYDEPS=${PYDEPS:-$tang_tools/pydeps}
 export LC_ALL=C
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -50,7 +54,7 @@ netlist=${2:-$tree/desktop-top-open.json}
 [[ -f $netlist ]] || { echo "no netlist at $netlist (run synth-desktop.sh first)" >&2; exit 2; }
 
 if [[ -z ${SYNTH_DESKTOP_NO_ENV:-} ]]; then
-    for env in "$HOME/oss-cad-suite/environment" /opt/oss-cad-suite/environment; do
+    for env in "$OSS_CAD_SUITE/environment" /opt/oss-cad-suite/environment; do
         [[ -f $env ]] && { source "$env"; break; }
     done
 fi
@@ -60,7 +64,7 @@ fi
 # the suite was built with and dies with "failed to get the Python codec of the
 # filesystem encoding".  It has to be set again, after that script runs.
 if [[ -z ${SYNTH_DESKTOP_NO_ENV:-} ]]; then
-    : "${PYTHONHOME:=${HOME}/oss-cad-suite}"
+    : "${PYTHONHOME:=$OSS_CAD_SUITE}"
     export PYTHONHOME
 fi
 
