@@ -3022,3 +3022,35 @@ Test the desktop entry on the board: F10, TinyExult, and the game should appear 
 - User Test: NOT RUN
 
 ---
+
+## 90 COMMIT Unreleased 2026-11-30T20:33:15-07:00
+
+#### Coming From:
+
+Unreleased ffb2468
+
+#### Purpose:
+
+Make the TinyExult desktop entry actually reach the game, which entry 89's DDR3 bring-up did not.
+
+#### Outcome:
+
+TinyExult now starts from the desk and the operator played it: F10, the TinyExult entry, the game, a save loaded and played, and a quit from Exult's own menu back to the desk, which is what this cycle's entry 89 could not do. Two faults stood in the way and both were in the new bring-up rather than in the app's structure. The first is a rate the entry misread: the diagnostics unit answers at 2 Mbaud whatever rate the image runs its AE350 UART at, and this image's is 5 Mbaud (`fpga/ae350_ddr3/ae350_sys.sv`, `UART_DIV2` 30, which is 2 * 75 MHz / 5 Mbaud), so the bring-up trained and handed over correctly and then listened for the boot ROM's `LOAD` at the diagnostics rate, reading noise until its ten-second deadline. The chain was proved step by step from the shell before the fix was written — `tangload`, training `done, error 0, lanes locked 1111, 422 trials`, `0x3C 0x20` then `0x3C 0x50`, `fpgabaud -raw 5000000`, and then `TinyVCMI AE350 C OK ... TinyVCMI LOAD` — and it also showed why the switch must be `-raw`: a negotiating `fpgabaud 5000000` fails with `the core did not move to 5000000`, because the core cannot hear a 2 Mbaud request while it runs at 5. `tang_fpga_set_baud` is that local-only switch, checked in its own source rather than assumed, so `tang_ae350_ddr3_up()` now takes the program's rate as a parameter and sets it after the hand-over. The second fault is why the first attempt took a minute and still failed: the bring-up took neither the FPGA link lock nor the pipe. The desk layer answers INPUT every frame unless `s_pipe` says a host owns the link, and `ae350_run` sets both before it touches the UART, so in the app's bring-up the desk's frames interleaved into the diagnostics replies and `ddr3_query`, which reads a fixed 76 bytes and validates them as one frame, never matched; it retried forty times at about two seconds each. The same omission is the likely cause of the dead keyboard and mouse the first failed launch showed, since a leaked lock or pipe would leave the desk unable to poll at all. The function now takes `tang_fpga_lock_within`, sets `s_pipe` inside a critical section, and leaves through one `out:` label that drains, clears the pipe and unlocks, so no path can hold either. Bring-up failure also reports a code of its own, so the window says the board did not start rather than an exit code the program never produced. The console log was the instrument that settled both faults: the desk's own window text named the bring-up rather than the program, and the shell reproduced the sequence a step at a time. `.ai/core.md` was not changed. The core-syntax audit re-read `.ai/core.md` and `.ai/core-syntax.md`, inspected the complete `.ai/` diff, confirmed `.ai/core.md` unchanged and that no settled log entry was altered, checked this entry's six sections and their canonical order, prose in Outcome and Next Steps, allowed Status values, and that the active log holds 90 of the 100 entries the ring buffer allows.
+
+#### Next Steps:
+
+The entry is proven on the board and nothing in it is outstanding. Two things belong to the next cycle. The card should carry `root/ae350/tinyexult-play.elf` as a release artifact beside the other players, as `docs/releases` lists them, rather than only as the file put there by hand this cycle. And `tang_ae350_ddr3_up` is the only host-side bring-up now duplicated in the firmware: `tools/tang_up.sh` still does the same sequence from a PC for development, so the two should agree or the script should call the same logic, which is the drift the same file's `ae350run` note already warns about for the shell and an app. The desk's own door back, minus with HOME, was not exercised this cycle because the game was left through Exult's menu.
+
+#### Files Modified:
+
+- ports/bl616/tang_ae350_run.h
+- ports/bl616/tang_fpga_uart.c
+- ports/bl616/tinyexult_app.cpp
+
+#### Status:
+
+- Build: PASS
+- Deployment: PASS
+- User Test: PASS
+
+---

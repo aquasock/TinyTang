@@ -34,6 +34,12 @@ namespace {
 constexpr char CORE_REAL[] = "/sd/root/cores/console138k/tinyexult.bin";
 constexpr char PLAYER_REAL[] = "/sd/root/ae350/tinyexult-play.elf";
 constexpr char DESKTOP_REAL[] = "/sd/root/cores/console138k/tinytang.bin";
+/* The rate this image's AE350 UART is built for (ae350_sys.sv, UART_DIV2 30),
+ * and the rate tools/tang_up.sh leaves the link at. */
+constexpr uint32_t EXULT_BAUD = 5000000;
+/* Reported in the window when the machine never came up, as against the
+ * program's own exit code. */
+constexpr int START_FAILED = -1;
 
 constexpr int WIN_W = 52;
 constexpr int WIN_H = 12;
@@ -92,17 +98,16 @@ void launch_task(void *)
          * DDR3 controller test until a host trains it and hands the controller
          * over (tools/tang_up.sh does that from a PC).  Without it the boot ROM
          * never answers and tang_ae350_run gives up in a few seconds. */
-        if (tang_ae350_ddr3_up() != 0) {
+        if (tang_ae350_ddr3_up(EXULT_BAUD) != 0) {
+            /* A distinct code, so the window can say this was the DDR3
+             * bring-up and not the program: both used to report 1. */
             (void)tang_core_load(DESKTOP_REAL);
-            s_last_code = code;
+            s_last_code = START_FAILED;
             s_finished = true;
             s_launching = false;
             vTaskDelete(nullptr);
             return;
         }
-        /* The program's own rate, as tang_up.sh's `fpgabaud -raw` sets it; the
-         * bring-up leaves the link at the diagnostics' 2 Mbaud. */
-        (void)tang_fpga_set_baud(5000000);
         /* Exult takes the card's game data through FILE requests and ends when
          * the player quits from its own menu; tang_ae350_run follows its output
          * until then.  No data file: that argument is the console cores'
@@ -178,10 +183,14 @@ void on_tick(td_window_t *)
         return;
     }
     s_finished = false;
-    char text[64];
-    snprintf(text, sizeof text, "Returned to TinyDesk (%d).", s_last_code);
     (void)refresh_install();
-    say(text);
+    if (s_last_code == START_FAILED) {
+        say("The board did not start: see the shell log.");
+    } else {
+        char text[64];
+        snprintf(text, sizeof text, "Returned to TinyDesk (%d).", s_last_code);
+        say(text);
+    }
     if (s_retry != nullptr) {
         td_widget_set_visible(s_retry, true);
     }

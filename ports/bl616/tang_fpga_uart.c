@@ -3471,20 +3471,39 @@ static bool ddr3_query(uint8_t command, uint8_t reply, uint8_t *out,
  * tools/tang_up.sh's: 0x3C 0x20 stops the test before 0x3C 0x50 hands over,
  * because a test still running returns its in-flight reads to the CPU
  * (DDR3-006).  This is the diagnostics protocol, not the boot ROM's, so it is
- * raw frames without tang_fpga_frame's length byte. */
-int tang_ae350_ddr3_up(void)
+ * raw frames without tang_fpga_frame's length byte.
+ *
+ * The two rates differ and the order matters: the diagnostics unit answers at
+ * 2 Mbaud whatever rate the image runs its AE350 UART at, and this image's is
+ * 5 Mbaud (fpga/ae350_ddr3/ae350_sys.sv, UART_DIV2 30).  So the link is moved
+ * to `program_baud` after the hand-over and before the boot ROM is listened
+ * to, exactly as tools/tang_up.sh's `fpgabaud -raw` follows its hand-over.
+ * Listening at the diagnostics rate after the hand-over reads only noise. */
+int tang_ae350_ddr3_up(uint32_t program_baud)
 {
     uint8_t seq[4 + DDR3_SEQ_BYTES];
 
+    int result = 1;
+
     if (tang_fpga_link_open() != 0) {
         tdsh_printf("exult: cannot bring up UART1\r\n");
-        return 1;
+        goto out;
     }
+    if (!tang_fpga_lock_within(2000)) {
+        tdsh_printf("exult: the FPGA link did not come free\r\n");
+        goto out;
+    }
+    /* Own the link for the whole bring-up, as ae350_run does for a program:
+     * the desk layer answers INPUT every frame unless the pipe is declared
+     * open, and those frames land in the middle of a diagnostics reply. */
+    taskENTER_CRITICAL();
+    s_pipe = true;
+    taskEXIT_CRITICAL();
     /* The diagnostics unit is always at 2 Mbaud, whatever rate a program was
      * last run at, so the link is put there before anything is sent. */
     if (tang_fpga_set_baud(2000000) != 0) {
         tdsh_printf("exult: cannot set UART1 to 2 Mbaud\r\n");
-        return 1;
+        goto out;
     }
     tang_fpga_drain();
 
@@ -3508,27 +3527,33 @@ int tang_ae350_ddr3_up(void)
             }
             if (!busy && !done && err != 0) {
                 tdsh_printf("exult: DDR3 training failed, error %u\r\n", err);
-                return 1;
+                goto out;
             }
         }
         vTaskDelay(500);
     }
     if (!trained) {
         tdsh_printf("exult: DDR3 did not finish training\r\n");
-        return 1;
+        goto out;
     }
 
     if (!ddr3_send(DDR3_CMD_CTRL, DDR3_CTRL_STOP)) {
         tdsh_printf("exult: cannot stop the DDR3 memory test\r\n");
-        return 1;
+        goto out;
     }
     vTaskDelay(50);
     if (!ddr3_send(DDR3_CMD_CTRL, DDR3_CTRL_HANDOVER)) {
         tdsh_printf("exult: cannot hand the DDR3 to the AE350\r\n");
-        return 1;
+        goto out;
     }
     vTaskDelay(100);
 
+    /* The A25's own UART, not the diagnostics unit's rate. */
+    if (tang_fpga_set_baud(program_baud) != 0) {
+        tdsh_printf("exult: cannot set UART1 to %lu\r\n",
+                    (unsigned long)program_baud);
+        goto out;
+    }
     tang_fpga_drain();
 
     /* The boot ROM says `LOAD` about once a second once the A25 is out of
@@ -3546,7 +3571,8 @@ int tang_ae350_ddr3_up(void)
             line[used] = '\0';
             if (strstr(line, "LOAD") != NULL) {
                 tdsh_printf("exult: the A25 is up, waiting for its program\r\n");
-                return 0;
+                result = 0;
+                goto out;
             }
             used = 0;
             continue;
@@ -3556,7 +3582,15 @@ int tang_ae350_ddr3_up(void)
         }
     }
     tdsh_printf("exult: the A25 did not come out of reset after the hand-over\r\n");
-    return 1;
+    result = 1;
+
+out:
+    tang_fpga_drain();
+    taskENTER_CRITICAL();
+    s_pipe = false;
+    taskEXIT_CRITICAL();
+    tang_fpga_unlock();
+    return result;
 }
 
 int tang_ae350_run(const char *player, const char *data)
