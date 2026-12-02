@@ -314,6 +314,8 @@ Topic IDs are the `record_id` prefix. An entry reserves a name; it does not clai
 | Which Wikipedia trim should be downloaded, and how big is it? | KIWI | KIWI-003 |
 | Do Kiwix's Gutenberg archives hold readable book text? | KIWI | KIWI-005 |
 | Which Kiwix collections are web apps rather than articles? | KIWI | KIWI-006 |
+| Which USB-C socket carries the debug bridge, and why does the FPGA socket show no device? | BRD | BRD-016 |
+| Why does the one-wire UART go silent after a few loads while JTAG still works? | TOOL | TOOL-028 |
 
 ---
 
@@ -343,6 +345,7 @@ BRD-012: "A TI PCA9548A at 0x70 sits between the USB-A pair and the devices: one
 BRD-013: "Adafruit's MCP23017 8xMOSFET board answers at 0x20 on channel 7 through the unchanged engine, with the datasheet's power-on registers; GPB0 to GPB6 are its inputs, GPB7 and GPA7 are output only by DS20001952D Rev D, and nothing on the Tang can reset it, so its latches survive every BL616 reset and core change"
 BRD-014: "Each output is an AO3406 low-side switch on GPAn with a 10 kOhm gate pull-down, a 1N4148 flyback and a red LED to V+; V+ comes only from X1, so an unpowered board lights nothing, and the AO3406's on-resistance is specified only at 4.5 V gate drive and above"
 BRD-015: "The MPR121 12-key cap-touch breakout answers at 0x5a on channel 7, is configured by register writes with Adafruit's init sequence, and is read only at register 0x00 because this engine's STOP-based read cannot random-access a part that clears its register pointer on STOP; every access must re-select channel 7 and be retried"
+BRD-016: "The MCU USB-C socket is the FT2232's JTAG and USB-UART (/dev/ttyUSB1); the FPGA socket is bare pins where nothing enumerates unless the design has a USB core"
 PMOD-001: "Two PMOD sockets: PMOD1 beside HDMI on W19 W20 F19 F20 E22 D22 E21 D21 and PMOD0 on V18 V19 G21 G22 F18 E18 C22 B22, all LVCMOS33; Sipeed interleaves the rows, so IO0/2/4/6 are Digilent pins 1-4 and IO1/3/5/7 are pins 7-10, and flipping a module swaps pins 1-4 with 7-10"
 PMOD-002: "/tinytang.ini at the SD root carries Tang-Phosphor's socket contract (pmod0/pmod1 plus _flip, flat under [tang]); modules carry no ID pins, so presence can never be detected; this firmware parses it (tang_ini.c) but, by the user's choice, reads only `layout = i2s2_oled | vga` under [tang], two fixed layouts with every module right side up, and refuses the per-socket keys"
 PMOD-004: "On the merged Phosphor core the socket control register is 0xc0: hold 0, PMOD0 personality 7:4, PMOD1 11:8, flips 12/13; personalities 0 none, 1 oledrgb, 2 vga J1, 3 vga J2, 4 rotary encoder; both sockets power up released, so a host must declare them; the bring-up core has the same layout at 0x10, which is not extended frame type 0x10"
@@ -490,6 +493,7 @@ TOOL-020: "Output printed before tangload has no raster to appear on, because th
 TOOL-021: "On the GW5AST-138C, SPINE17-21 and SPINE23 clock only while select ports in the logic tiles at rows 27/81, columns 92-94 hold VSS: the vendor ties SPINE19's (27,94)/(81,94) CLK0 and CLK1 to VSS, apicula asked for VCC, which the .fse cannot express, and the placer put logic there, so every open-flow clk through those spines was dead until apicula 04bc3c5 and nextpnr 8be8657b; an open-flow core with clk on SPINE18 now runs"
 TOOL-022: "The desktop core's source list lives in both fpga/desktop/build.tcl and tools/desktop_open/synth.ys, so a new .sv must be added to each; missing from synth.ys fails loudly with unknown module, missing from build.tcl breaks only the Gowin path"
 TOOL-027: "test_btpad_host.sh runs tang_btpad.c against a fake stack that counts references as the SDK does; tools/build_both.sh builds the Classic and LE-only firmware and fails on a misplaced host or a warning; run_all.sh --quick skips the nine slow tests unless their sources differ from upstream, 23 s against 462 s"
+TOOL-028: "On the FT2232 debug bridge the UART stops delivering bytes after roughly every other flash while JTAG keeps working, and unplugging and replugging the MCU cable restores it"
 WII-001: "A Wii extension controller at 0x52 on the extension bus, 400 kHz, is woken by writing 0x55 to register 0xF0 and 0x00 to 0xFB, which also disables encryption; until then its data reads return 0xff, as this nunchuck's first read did"
 WII-002: "The nunchuck's six bytes at 0x00 are stick X, stick Y, accelerometer X/Y/Z and a last byte whose bits 0 and 1 are Z and C, active low; measured on this part, center 123/131 with 98 counts of travel each way and Y growing upward"
 WII-003: "A Classic Controller identifies as 00 00 A4 20 01 01 with data format 0x01 at 0xFE, packs a 6-bit left stick into bits 5:0 of bytes 0 and 1 with the right stick in bits 7:6, and holds 15 buttons in bytes 4 and 5, so it is not a nunchuck report; measured here at 32/32 left and 16/16 right with both X axes growing to the right, A on byte 5 bit 4 and B on bit 6, and L and R on byte 4 bits 5 and 1; in format 3 its sticks are 8-bit, measured at rest 128/128 and 130/133 with about 100 counts of travel, and drive the pointer and wheel as the 8BitDo's do; under a game core that holds the bus it is read from the core's 0x21 report instead"
@@ -794,6 +798,18 @@ Records are grouped in the order of the topic catalog, and numbered within each 
     - "TinyTang's fpga/desktop/i2c_master.sv header: the STOP-then-read design and why a repeated START was never used"
     - "ports/bl616/tang_i2c.cpp: command_touch(), touch_begin() and the per-access mux select"
   verification: "On this board on 2026-10-30 through the deployed firmware: after the init sequence the touch status read 00 00 with nothing touching, 01 00 while a finger was held on a pad across sixteen polls, and back to 00 00 across ten polls after it was lifted; `tangtouch watch 45` then logged none, 0x0001 E0, none, 0x0001 E0, none as the finger landed and lifted twice. Register reads of 0x00, 0x01, 0x02, 0x1e, 0x2b, 0x5b, 0x5d and 0x5e all returned the same byte before the init, which is the pointer-clearing behaviour the consequence describes. Revised 2026-10-30 (core-log entry 83): channel 7's contents changed from the MCP23017 solenoid board to this part, and the STOP-read constraint was established here."
+
+- record_id: BRD-016
+  kind: BOARD
+  topic_id: BRD
+  title: "The MCU USB-C socket carries the FT2232's JTAG and UART; the FPGA socket is bare pins"
+  status: SOURCED
+  verified_date: 2026-12-02
+  statement: "The Tang Console 138K exposes two USB-C sockets and they are not interchangeable. The one labelled MCU is the FT2232 bridge: JTAG plus a USB-UART that appears on Linux as /dev/ttyUSB1. The one labelled FPGA is raw pins, and nothing enumerates on it unless the loaded design itself implements a USB core."
+  consequence: "The socket is a precondition for every host-side tool this project relies on, not a troubleshooting step: on the MCU socket the host sees the 0403:6010 debug bridge (BRD-004) and the one-wire core UART; on the FPGA socket a host that sees no device is measuring the socket and not the board or the firmware. This path is also distinct from the BL616's CDC console at ffff:5454, which belongs to the OTG connector, so a missing console and a missing debug bridge have different causes and different sockets."
+  sources:
+    - "philtomson/tang-console-138k-notes, README.md 'Quick facts' (MIT, 6 commits, dated 2026-09-29), fetched 2026-12-02: 'Plug the USB-C cable into the port labelled MCU, not FPGA. MCU is the FT2232 bridge: JTAG + a USB-UART (/dev/ttyUSB1 on Linux). FPGA is raw pins with nothing enumerating unless your design has a USB core.'"
+  verification: "Not confirmed on this project's board. Read from a third-party field-notes repository whose board is a Tang Console, PCB revision 32001C, GW5AST-LV138PG484AC1/I0 revision C, and which records the same two DDR3 devices as BRD-001. The socket labelling agrees with this file's BRD-004 and TCTL-005, which describe the same FT2232 path without naming the sockets."
 
 - record_id: PMOD-001
   kind: BOARD
@@ -2851,6 +2867,18 @@ Records are grouped in the order of the topic catalog, and numbered within each 
     - "Records BLE-021 and BLE-023 (the behaviours under test), BLE-002 (the two controller libraries)"
   verification: "On 2026-11-18 (core-log entry 58): test_btpad_host 43 checks passing and failing under each of five mutations; build_both.sh passing with images of 1,050,464 and 807,808 bytes and failing with a planted LE-only warning; run_all.sh --quick 46 of 46 with 9 skipped in 23 s, and a new file under fpga/ bringing test_desktop_link back. Revised 2026-11-20 (core-log entry 61): test_bt_port.sh was added, compiling ports/bl616/tang_bt_port.c alone against recorders for tang_ble.c and tang_btpad.c (19 checks), built with -Wno-format-truncation for the existing LE code; test_btpad_host.sh is 95 checks with the window jobs; run_all.sh --quick is 47 of 47 with 9 skipped; build_both.sh passes with images of 1,058,816 and 807,872 bytes."
 
+- record_id: TOOL-028
+  kind: TOOLCHAIN
+  topic_id: TOOL
+  title: "The FT2232's USB-UART can stop delivering bytes after successive FPGA loads while JTAG keeps working"
+  status: SOURCED
+  verified_date: 2026-12-02
+  statement: "On the Tang Console's FT2232 debug bridge the UART channel stops delivering bytes after roughly every other FPGA flash, while JTAG continues to work normally; unplugging and replugging the MCU cable restores it. The source identifies no mechanism and offers no in-firmware remedy."
+  consequence: "This concerns the one-wire debug path's UART, not the BL616 CDC console on ffff:5454, so its symptom is specific: JTAG answers and --detect still reports the device, but the core's link UART goes silent. A one-wire session in that state must restore the cable before the silence is attributed to the image, the baud rate, or the core, and an unattended one-wire run that sees an unexpected silence has to rule this out before it records a failed candidate. The workaround is physical, so nothing in this firmware can fix it."
+  sources:
+    - "philtomson/tang-console-138k-notes, README.md 'Quick facts' (MIT, 6 commits, dated 2026-09-29), fetched 2026-12-02: 'The UART channel wedges after roughly every other flash: JTAG keeps working but the serial port delivers nothing. Unplug/replug the MCU cable.'"
+  verification: "Not reproduced on this project's board, and the frequency 'roughly every other flash' is the source's experience on one board (Tang Console, PCB revision 32001C), not a measured rate here. Recorded because the failure would otherwise be diagnosed as a dead core or a wrong baud. The same source's DDR3 notes were not carried here: DDR3 design belongs to the projects that build those cores, and this firmware only loads them."
+
 - record_id: WII-001
   kind: EXTERNAL
   topic_id: WII
@@ -3018,7 +3046,7 @@ Records are grouped in the order of the topic catalog, and numbered within each 
 - A `core-syntax.md` audit is required whenever this file changes, per `.ai/core.md`.
 
 ```yaml
-last_reviewed: 2026-11-03
+last_reviewed: 2026-12-02
 ```
 
 ---

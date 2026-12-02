@@ -3054,3 +3054,33 @@ The entry is proven on the board and nothing in it is outstanding. Two things be
 - User Test: PASS
 
 ---
+
+## 91 COMMIT Unreleased 2026-12-02T11:51:12-07:00
+
+#### Coming From:
+
+Unreleased 0192ae9
+
+#### Purpose:
+
+Record two board facts about the load paths that an external field-notes source establishes and this reference did not yet hold, at the operator's direction.
+
+#### Outcome:
+
+Two records were added to `.ai/core-reference.md` and both are SOURCED, because the source is a third-party repository and neither fact was reproduced on this board. BRD-016 records that the Tang Console's two USB-C sockets are not interchangeable: the one labelled MCU is the FT2232 bridge carrying JTAG and the USB-UART at `/dev/ttyUSB1`, while the one labelled FPGA is bare pins on which nothing enumerates unless the loaded design implements a USB core. Its consequence puts that beside the records already here rather than duplicating them, since BRD-004 and TCTL-005 describe the same FT2232 path without naming either socket, and it separates this from the BL616's CDC console at ffff:5454 on the OTG connector so that a missing console and a missing debug bridge are not read as one fault. TOOL-028 records that the FT2232's USB-UART stops delivering bytes after roughly every other FPGA flash while JTAG keeps working, and that unplugging and replugging the MCU cable restores it; its consequence is deliberately narrow, that this hits the one-wire core UART and not the CDC console, so a detection that still answers with a silent UART means the cable rather than the image, the baud or the core, which otherwise reads as a dead device and invites a rebuild that cannot help. Both records carry their source quotation, the source repository's licence and date, and a verification that states plainly what was not confirmed here. The source's DDR3 findings were deliberately not carried: its PLL output-enable driving, its asynchronous clock groups, its single-cycle command acceptance and its post-calibration write-loss window belong to the projects that build those cores, and the maintenance boundary in section 7 says a board face is cited rather than copied, so TOOL-028's verification names the omission and the reason so a later cycle does not re-litigate it. Two routing questions and two index lines were added and `last_reviewed` moved to 2026-12-02. A YAML parse of all six blocks confirms 184 records with no duplicate identifiers, both new records carrying the canonical ten keys, and every routing and index reference resolving; `TOOL-023` through `TOOL-026` remain records without index lines, which was already true before this change and was not touched. `.ai/core.md` was not changed. The core-syntax audit re-read `.ai/core.md` and `.ai/core-syntax.md`, inspected the complete `.ai/` diff, confirmed `.ai/core.md` unchanged and that no settled log entry was altered, checked this entry's six sections and their canonical order, its one-sentence Purpose, prose in Outcome and Next Steps, the N/A Status values appropriate to a project-control-only change, and that the active log holds 91 of the 100 entries the ring buffer allows.
+
+#### Next Steps:
+
+Nothing in these two records is outstanding and neither changes firmware behaviour, so the next cycle is whichever the operator picks from the work in flight. If the FT2232 UART wedge is ever met here, the record becomes VERIFIED with the observation and the count of loads that preceded it, and if the socket labelling is confirmed on this board the same applies to BRD-016; until then both stay SOURCED and must not be cited as board measurements. The four records without index lines should be given theirs in a cycle that touches the index anyway, since the file's own note says one line per live record.
+
+#### Files Modified:
+
+None.
+
+#### Status:
+
+- Build: N/A
+- Deployment: N/A
+- User Test: N/A
+
+---
