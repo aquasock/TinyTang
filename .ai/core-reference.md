@@ -315,6 +315,7 @@ Topic IDs are the `record_id` prefix. An entry reserves a name; it does not clai
 | Do Kiwix's Gutenberg archives hold readable book text? | KIWI | KIWI-005 |
 | Which Kiwix collections are web apps rather than articles? | KIWI | KIWI-006 |
 | Which USB-C socket carries the debug bridge, and why does the FPGA socket show no device? | BRD | BRD-016 |
+| Which Tang boards does this project have, and how do they differ? | BRD | BRD-017, BRD-009 |
 | Why does the one-wire UART go silent after a few loads while JTAG still works? | TOOL | TOOL-028 |
 
 ---
@@ -346,6 +347,7 @@ BRD-013: "Adafruit's MCP23017 8xMOSFET board answers at 0x20 on channel 7 throug
 BRD-014: "Each output is an AO3406 low-side switch on GPAn with a 10 kOhm gate pull-down, a 1N4148 flyback and a red LED to V+; V+ comes only from X1, so an unpowered board lights nothing, and the AO3406's on-resistance is specified only at 4.5 V gate drive and above"
 BRD-015: "The MPR121 12-key cap-touch breakout answers at 0x5a on channel 7, is configured by register writes with Adafruit's init sequence, and is read only at register 0x00 because this engine's STOP-based read cannot random-access a part that clears its register pointer on STOP; every access must re-select channel 7 and be retried"
 BRD-016: "The MCU USB-C socket is the FT2232's JTAG and USB-UART (/dev/ttyUSB1); the FPGA socket is bare pins where nothing enumerates unless the design has a USB core"
+BRD-017: "A second Tang Console 138K, BL616 chip ID 7488a8691d89, FPGA revision C; factory BL616 flash byte-identical to the first board's; runs the same firmware, cores and DDR3 image unchanged"
 PMOD-001: "Two PMOD sockets: PMOD1 beside HDMI on W19 W20 F19 F20 E22 D22 E21 D21 and PMOD0 on V18 V19 G21 G22 F18 E18 C22 B22, all LVCMOS33; Sipeed interleaves the rows, so IO0/2/4/6 are Digilent pins 1-4 and IO1/3/5/7 are pins 7-10, and flipping a module swaps pins 1-4 with 7-10"
 PMOD-002: "/tinytang.ini at the SD root carries Tang-Phosphor's socket contract (pmod0/pmod1 plus _flip, flat under [tang]); modules carry no ID pins, so presence can never be detected; this firmware parses it (tang_ini.c) but, by the user's choice, reads only `layout = i2s2_oled | vga` under [tang], two fixed layouts with every module right side up, and refuses the per-socket keys"
 PMOD-004: "On the merged Phosphor core the socket control register is 0xc0: hold 0, PMOD0 personality 7:4, PMOD1 11:8, flips 12/13; personalities 0 none, 1 oledrgb, 2 vga J1, 3 vga J2, 4 rotary encoder; both sockets power up released, so a host must declare them; the bring-up core has the same layout at 0x10, which is not extended frame type 0x10"
@@ -810,6 +812,19 @@ Records are grouped in the order of the topic catalog, and numbered within each 
   sources:
     - "philtomson/tang-console-138k-notes, README.md 'Quick facts' (MIT, 6 commits, dated 2026-09-29), fetched 2026-12-02: 'Plug the USB-C cable into the port labelled MCU, not FPGA. MCU is the FT2232 bridge: JTAG + a USB-UART (/dev/ttyUSB1 on Linux). FPGA is raw pins with nothing enumerating unless your design has a USB core.'"
   verification: "Not confirmed on this project's board. Read from a third-party field-notes repository whose board is a Tang Console, PCB revision 32001C, GW5AST-LV138PG484AC1/I0 revision C, and which records the same two DDR3 devices as BRD-001. The socket labelling agrees with this file's BRD-004 and TCTL-005, which describe the same FT2232 path without naming the sockets."
+
+- record_id: BRD-017
+  kind: BOARD
+  topic_id: BRD
+  title: "The second Tang Console 138K, and how it compares with the first"
+  status: VERIFIED
+  verified_date: 2026-12-23
+  statement: "This project has two Tang Console 138K boards. The first has BL616 chip ID e8ca50f49d69 (BRD-009); the second, new on 2026-12-23, has 7488a8691d89, the same 4 MiB flash part (JEDEC c86016) and an FPGA the user read as revision C. The second board's whole BL616 flash as delivered is byte-identical to the first board's backup of 2026-09-26 (FLS-004), SHA-256 d0bce6135adf15cf9493a7c3f5d4b2310b33746f08151da2876019730d85e217: the same Sipeed loader, stock application and vendor data record, with everything else erased. The TinyVCMI image tinyvcmi-pal8-s8.bin trained its DDR3 with error 0, lanes 1111 and 422 trials, passing taps 51, 55, 48 and 51 on lanes 0 to 3, against 51, 53 to 54, 44 to 45 and 48 to 49 in the first board's last four logged runs."
+  consequence: "The records about the first board's loader, flash layout, pins and DDR3 image applied unchanged to the second in everything exercised so far. The vendor data record carries nothing unique to a board, so boards are told apart by the chip ID, which BLFlashCommand prints. Bluetooth pairings on a card were made with one board's radio address and are expected to need making again on the other."
+  sources:
+    - "BLFlashCommand's log of the read and the write, 2026-12-23; the backup tang-console138k-board2-bl616-backup-20261223.bin in Tang-Console-138K-backups"
+    - "TinyVCMI build/runs/up-20261223T172424/ctrl.log and the four up-20261216 and up-20261217 runs before it"
+  verification: "Read, compared and run on 2026-12-23 (core-log entry 92). The DDR3 result is one start; repeated cold starts were not run. The PCB revision text and the second board's FPGA flash were not read, and the Bluetooth expectation was not tested."
 
 - record_id: PMOD-001
   kind: BOARD
@@ -3046,7 +3061,7 @@ Records are grouped in the order of the topic catalog, and numbered within each 
 - A `core-syntax.md` audit is required whenever this file changes, per `.ai/core.md`.
 
 ```yaml
-last_reviewed: 2026-12-02
+last_reviewed: 2026-12-23
 ```
 
 ---

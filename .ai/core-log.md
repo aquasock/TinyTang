@@ -3084,3 +3084,33 @@ None.
 - User Test: N/A
 
 ---
+
+## 92 COMMIT Unreleased 2026-12-23T17:32:09-07:00
+
+#### Coming From:
+
+Unreleased 2b93301
+
+#### Purpose:
+
+Bring a second, factory-new Tang Console 138K up on TinyTang and find out whether it behaves as the first board does.
+
+#### Outcome:
+
+The second board runs TinyTang and TinyVCMI unchanged, and the operator played TinyVCMI on it and passed it. The operator read the FPGA as revision C and held BOOT at power-up; the BL616's ROM bootloader answered with chip ID `7488a8691d89`, where the first board's is `e8ca50f49d69`. All 4 MiB of its flash were read before anything was written and are byte-identical to the first board's backup of 2026-09-26, and the copy is kept beside it as `tang-console138k-board2-bl616-backup-20261223.bin`. Only the application was then written, at `0x40000`, with BRD-009's command: entry 90's existing build, 1,071,344 bytes, SHA-256 `c20f28efa108eed95c1976d9713ad7c18a3ab5c958c2db0511019d6cf360c60d`, which the device's own SHA-256 matched. With the first board's SD card it came up in two-wire mode, `platform` reporting `ffb2468-dirty.1a0cd98`, the desktop core answering as 84 at 10 Mbaud and the card's `lora_i2s2` layout accepted. TinyVCMI's `tinyvcmi-pal8-s8.bin` trained the DDR3 on the first attempt with error 0 and lanes `1111`, passed 25 memory-test passes with no lane errors, and its accepted program, SHA-256 `2bdcff38...`, reached the main menu with no fault in its log. BRD-017 records the board. Not tested or not reported separately: repeated cold starts of the DDR3, TinyNES, the controller ports, PMOD modules, Bluetooth pairing, a USB firmware update and the relay on this board. Nothing was rebuilt and no source changed. `.ai/core.md` was not changed. The core-syntax audit re-read `.ai/core.md` and `.ai/core-syntax.md`, inspected the complete `.ai/` diff, confirmed `.ai/core.md` unchanged and that no settled log entry was altered, checked that the YAML blocks parse with unique record IDs, and validated this entry as number 92 of 100 with six sections in order, a one-sentence Purpose, prose in Outcome and Next Steps and allowed Status values.
+
+#### Next Steps:
+
+Run the checks listed as untested when the board is next in use, the DDR3 over several cold starts first, since one start does not show its margin. The operator is opening a separate project, EspressoTang, to port EspressoOS to the AE350 with TinyTang serving the card and input; it will need TinyTang's card file service, which serves only `/root/media/vcmi` today, to serve a folder of its own, and that is a TinyTang cycle to propose when the kernel needs it. Entry 90's items stand: a release should carry `tinyexult-play.elf`, and the DDR3 bring-up is written in both the firmware and a host script.
+
+#### Files Modified:
+
+None.
+
+#### Status:
+
+- Build: N/A
+- Deployment: PASS
+- User Test: PASS
+
+---
