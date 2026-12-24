@@ -145,7 +145,7 @@ Topic IDs are the `record_id` prefix. An entry reserves a name; it does not clai
 | Does this project run AE350 RISC-V code, and how does it get there? | DEV | DEV-004 |
 | Is there a core with no emulator for TinyDesk to sit on? | DEV | DEV-005 |
 | Which FPGA pins are the JTAG programmer's? | BRD | BRD-001 |
-| Why does the SD card fail to mount? | BRD | BRD-002 |
+| Why does the SD card fail to mount, and can the FPGA use it? | BRD | BRD-002 |
 | Where do the two USB-A controller ports go? | BRD | BRD-003 |
 | What is the onboard USB debug bridge? | BRD | BRD-004 |
 | Does the board need a particular power input? | BRD | BRD-005 |
@@ -332,7 +332,7 @@ DEV-005: "The menu core is the console138k design with nestang's NES machine not
 DEV-006: "The FPGA is not empty at power-up: with no tangload it is already running a core that answers core ID 0 on the UART and shows a TangCore splash on HDMI, so it configures itself from storage of its own; boot.tdsh replaces it within seconds, and every boot reloads this project's core (tangload, fpga, nesload for a cartridge)"
 DEV-007: "The FPGA's 16 MB XTX configuration flash (JEDEC 0b 40 18) holds one image at offset 0, 1,084,246 B, a compressed GW5AST-138 bitstream matching no TangCore 0.9 core; TangCore's installer and firmware never write that flash, so it is most likely the factory splash core"
 BRD-001: "BL616 to FPGA JTAG: TMS GPIO0, TCK GPIO1, TDO GPIO2, TDI GPIO3"
-BRD-002: "SD is gated behind GPIO 16 held high; without it f_mount returns FR_NOT_READY (3)"
+BRD-002: "The SD card is switched between the FPGA and the BL616 by GPIO 16, high for the BL616; without it f_mount returns FR_NOT_READY (3); the card's power is not switched"
 BRD-003: "The USB-A ports are FPGA pins, all LVCMOS33: H13/G13 (usb1, the populated port) and M15/M16 (usb2, whose 0R links are not fitted on a stock dock), each with 15 kOhm pull-downs on the dock; since desktop ABI 1.5 H13/G13 is the desktop core's I2C bus (BRD-011)"
 BRD-004: "The onboard debug bridge is a SIPEED FT2232 (0403:6010, product 'USB Debugger'), a separate USB path from the BL616's CDC"
 BRD-005: "The board has two power inputs and runs on either; a power cycle is unplugging both and restoring power first"
@@ -615,14 +615,15 @@ Records are grouped in the order of the topic catalog, and numbered within each 
 - record_id: BRD-002
   kind: BOARD
   topic_id: BRD
-  title: "The SD card is power-gated behind GPIO 16, held high"
+  title: "GPIO 16 switches the SD card between the FPGA and the BL616; the BL616 has it while the pin is high"
   status: VERIFIED
-  verified_date: 2026-10-03
-  statement: "The card does not come up unless GPIO 16 is driven high. Without it f_mount returns FR_NOT_READY (3). The SDK's dev-board SD init does not touch that pin."
-  consequence: "ports/bl616/tdsh_fs_bl616.c drives GPIO 16 before mounting; sdh_power_enable() is the only board-specific line in the mount path."
+  verified_date: 2026-12-23
+  statement: "The card does not mount from the BL616 unless GPIO 16 is driven high; without it f_mount returns FR_NOT_READY (3), and the SDK's dev-board SD init does not touch that pin. The schematic shows why: the slot's CLK, CMD and D0 to D3 go to two CH445P analogue switches, U16 and U17, with side S1 (SDIO_CARD1) routed to the FPGA module and side S2 (SDIO_CARD2) to the BL616, both selected by TF_SDIO_SEL, which is GPIO 16 with a 10 kOhm pull-down. The slot's VDD is on +3V3 directly, so its power is not switched. The FPGA balls named are CLK V15, CMD Y16, D0 AA15, D1 AB15, D2 W14, D3 W15 and card detect Y13."
+  consequence: "ports/bl616/tdsh_fs_bl616.c drives GPIO 16 before mounting; sdh_power_enable(), whose name and comment predate this reading, takes the card for the BL616 rather than powering it. While TinyTang runs the card is the BL616's, and a core that wanted the card itself would need TinyTang to unmount it and drop GPIO 16 first."
   sources:
     - "Tang-Control, utils/init.cpp: 'Set GPIO 1 (physical pin 15) to high to enable SDMMC' followed by bflb_gpio_set(gpio_dev, GPIO_PIN_16)"
-  verification: "Measured on this board: FRESULT 3 before, 0 after. The shell reads and writes the card."
+    - "Sipeed Tang Console schematic Tang_Mega_138K_Console_32001C__Schematics.pdf, Rev 1.3, sheets SDIO_CARD, USB_JTAG and SOM_BTB2, https://dl.sipeed.com/fileList/TANG/Console/02_Schematic/Tang_Mega_138K_Console_32001C__Schematics.pdf"
+  verification: "Measured on this board: FRESULT 3 before, 0 after. The shell reads and writes the card. The switch and the FPGA side are read from the schematic; the FPGA side has not been exercised. Revised 2026-12-23 (core-log entry 93): the record said GPIO 16 gated the card's power."
 
 - record_id: BRD-003
   kind: BOARD

@@ -852,7 +852,7 @@ session. `.ai/core-reference.md` holds the full records and their sources.
 2. **The SDK's newlib port cannot be used.** `CONFIG_NEWLIB` stops the USB
    device enumerating, with or without its FatFS file layer. The shell's stdio
    is therefore implemented here, over FatFS.
-3. **The SD card is gated behind GPIO 16, held high.** The SDK's dev-board SD
+3. **GPIO 16, held high, switches the SD card to the BL616.** The SDK's dev-board SD
    init does not touch it, and without it `f_mount` returns `FR_NOT_READY`.
 4. **The FPGA's JTAG pins are GPIO 0/1/2/3** (TMS/TCK/TDO/TDI), driven for the
    vendored programmer's fast bit-bang path.

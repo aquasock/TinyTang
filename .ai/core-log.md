@@ -3114,3 +3114,33 @@ None.
 - User Test: PASS
 
 ---
+
+## 93 COMMIT Unreleased 2026-12-23T17:46:04-07:00
+
+#### Coming From:
+
+Unreleased 4731461
+
+#### Purpose:
+
+Correct the record that said GPIO 16 gates the SD card's power, after Sipeed's schematic showed that it switches the card between the FPGA and the BL616.
+
+#### Outcome:
+
+BRD-002 and the README's third hardware fact now say that GPIO 16 selects which chip has the SD card. The measurement the record rested on stands, a mount failing until the pin is driven high, but its explanation was inferred and wrong: Sipeed's schematic for the 32001C board, Rev 1.3, puts the slot's supply directly on 3.3 V and its signals through two CH445P switches to the FPGA on one side and the BL616 on the other, selected by GPIO 16 with a pull-down. This was found while the design of EspressoTang was being settled, a separate project in which EspressoOS runs on the AE350 without TinyTang or TinyDesk; that corrects entry 92, which said TinyTang would serve its card and input. The same schematic shows GPIO 20 controlling a load switch from the board's 5 V to the USB-C connector's supply, which may contradict USB-003's finding that the port cannot power a device; it was not tested and USB-003 was not changed. The comment in `ports/bl616/tdsh_fs_bl616.c` still describes the pin as power and was left for a code cycle. `.ai/core.md` was not changed. The core-syntax audit re-read `.ai/core.md` and `.ai/core-syntax.md`, inspected the complete `.ai/` diff, confirmed `.ai/core.md` unchanged and that no settled log entry was altered, checked that the YAML blocks parse with unique record IDs, and validated this entry as number 93 of 100 with six sections in order, a one-sentence Purpose, prose in Outcome and Next Steps and allowed Status values.
+
+#### Next Steps:
+
+Nothing is needed in this repository for EspressoTang's first milestone. When the firmware is next built, correct the comment and the name of `sdh_power_enable()`, and consider testing whether GPIO 20 powers a device on the USB-C connector, which would reopen USB-003. Entry 92's untested checks on the second board and entry 90's items stand.
+
+#### Files Modified:
+
+- README.md
+
+#### Status:
+
+- Build: N/A
+- Deployment: N/A
+- User Test: N/A
+
+---
